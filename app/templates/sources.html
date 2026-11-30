@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Sources — Price Lagbe{% endblock %}
+{% block content %}
+<h1>Sources</h1>
+<p class="lead">Four sites with roles: StarTech &amp; Ryans = price peers; Global Brand &amp; Smart = discovery. Empty values stay idle.</p>
+
+<form method="post" action="/sources" class="grid">
+{% for source in sources %}
+  <div class="panel source-block">
+    <h2>{{ source.name or ('Source ' ~ source.slot|upper) }} (slot {{ source.slot }})</h2>
+    <input type="hidden" name="source_id_{{ source.slot }}" value="{{ source.id }}">
+    <div class="grid two">
+      <label class="field">Name
+        <input name="name_{{ source.slot }}" value="{{ source.name }}">
+      </label>
+      <label class="field">Role
+        <select name="role_{{ source.slot }}">
+          <option value="price_peer" {% if source.role == 'price_peer' %}selected{% endif %}>price_peer</option>
+          <option value="discovery" {% if source.role == 'discovery' %}selected{% endif %}>discovery</option>
+        </select>
+      </label>
+      <label class="field check"><input type="checkbox" name="enabled_{{ source.slot }}" value="1" {% if source.enabled %}checked{% endif %}> Enabled</label>
+      <label class="field">Currency
+        <input name="currency_{{ source.slot }}" value="{{ source.currency }}">
+      </label>
+      <label class="field">Number format
+        <select name="number_format_{{ source.slot }}">
+          <option value="en" {% if source.number_format == 'en' %}selected{% endif %}>1,299.00 (en)</option>
+          <option value="eu" {% if source.number_format == 'eu' %}selected{% endif %}>1.299,00 (eu)</option>
+        </select>
+      </label>
+      <label class="field">Delay between requests (ms)
+        <input name="delay_ms_{{ source.slot }}" type="number" value="{{ source.delay_ms }}">
+      </label>
+      <label class="field">Page limit
+        <input name="page_limit_{{ source.slot }}" type="number" value="{{ source.page_limit }}">
+      </label>
+      <label class="field">Product card selector<input name="sel_card_{{ source.slot }}" value="{{ source.sel_card }}"></label>
+      <label class="field">Title selector<input name="sel_title_{{ source.slot }}" value="{{ source.sel_title }}"></label>
+      <label class="field">Price selector<input name="sel_price_{{ source.slot }}" value="{{ source.sel_price }}"></label>
+      <label class="field">Link selector<input name="sel_link_{{ source.slot }}" value="{{ source.sel_link }}"></label>
+      <label class="field">Image selector<input name="sel_image_{{ source.slot }}" value="{{ source.sel_image }}"></label>
+      <label class="field">Shop code selector<input name="sel_code_{{ source.slot }}" value="{{ source.sel_code }}"></label>
+      <label class="field">MPN selector<input name="sel_mpn_{{ source.slot }}" value="{{ source.sel_mpn }}"></label>
+      <label class="field">Stock selector<input name="sel_stock_{{ source.slot }}" value="{{ source.sel_stock }}"></label>
+      <label class="field">CPU selector<input name="sel_cpu_{{ source.slot }}" value="{{ source.sel_cpu }}"></label>
+      <label class="field">RAM selector<input name="sel_ram_{{ source.slot }}" value="{{ source.sel_ram }}"></label>
+      <label class="field">Storage selector<input name="sel_storage_{{ source.slot }}" value="{{ source.sel_storage }}"></label>
+      <label class="field">Specs selector<input name="sel_specs_{{ source.slot }}" value="{{ source.sel_specs }}"></label>
+      <label class="field">Next page selector<input name="sel_next_page_{{ source.slot }}" value="{{ source.sel_next_page }}"></label>
+    </div>
+
+    <h2>Categories</h2>
+    {% set cats = categories.get(source.id, []) %}
+    {% if not cats %}
+    <p class="empty">No category rows yet. Add one below.</p>
+    {% endif %}
+    {% for cat in cats %}
+    <div class="cat-row">
+      <label class="field">Name<input name="cat_name_{{ source.slot }}_{{ loop.index0 }}" value="{{ cat.name }}"></label>
+      <label class="field">Category page URL<input name="cat_url_{{ source.slot }}_{{ loop.index0 }}" value="{{ cat.category_url }}"></label>
+      <label class="field">Search URL ({query})<input name="cat_search_{{ source.slot }}_{{ loop.index0 }}" value="{{ cat.search_url }}"></label>
+      <label class="field check"><input type="checkbox" name="cat_delete_{{ source.slot }}_{{ loop.index0 }}" value="1"> Remove</label>
+      <input type="hidden" name="cat_id_{{ source.slot }}_{{ loop.index0 }}" value="{{ cat.id }}">
+    </div>
+    {% endfor %}
+    <div class="cat-row">
+      <label class="field">New category name<input name="cat_name_{{ source.slot }}_new" value=""></label>
+      <label class="field">Category page URL<input name="cat_url_{{ source.slot }}_new" value=""></label>
+      <label class="field">Search URL ({query})<input name="cat_search_{{ source.slot }}_new" value=""></label>
+      <div></div>
+    </div>
+  </div>
+{% endfor %}
+  <button class="btn btn-primary" type="submit">Save sources</button>
+</form>
+{% endblock %}

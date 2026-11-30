@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Price Lagbe{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <a class="brand" href="/">Price <span>Lagbe</span></a>
+      <nav class="nav">
+        <a href="/" class="{{ 'active' if nav == 'dashboard' else '' }}">Dashboard</a>
+        <a href="/sources" class="{{ 'active' if nav == 'sources' else '' }}">Sources</a>
+        <a href="/catalog" class="{{ 'active' if nav == 'catalog' else '' }}">Catalog</a>
+        <a href="/activity" class="{{ 'active' if nav == 'activity' else '' }}">Activity</a>
+        <a href="/review" class="{{ 'active' if nav == 'review' else '' }}">Review</a>
+        <a href="/runs" class="{{ 'active' if nav == 'runs' else '' }}">Runs</a>
+        <a href="/report" class="{{ 'active' if nav == 'report' else '' }}">Latest report</a>
+        <a href="/settings" class="{{ 'active' if nav == 'settings' else '' }}">Settings</a>
+      </nav>
+    </header>
+    {% if flash %}
+    <div class="flash {{ flash_type or '' }}">{{ flash }}</div>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </div>
+</body>
+</html>

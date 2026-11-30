@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Runs — Price Lagbe{% endblock %}
+{% block content %}
+<h1>Runs</h1>
+<p class="lead">Start, finish, counts, and errors for each sync.</p>
+
+{% if not runs %}
+<div class="empty">No runs recorded yet.</div>
+{% else %}
+<div class="panel" style="overflow-x:auto">
+<table class="data">
+  <thead>
+    <tr><th>ID</th><th>Started</th><th>Finished</th><th>Status</th><th>Counts</th><th>Errors</th><th></th></tr>
+  </thead>
+  <tbody>
+  {% for run in runs %}
+    <tr>
+      <td>#{{ run.id }}{% if run.is_demo %} (demo){% endif %}</td>
+      <td>{{ run.started_at }}</td>
+      <td>{{ run.finished_at or '—' }}</td>
+      <td>{{ run.status }}</td>
+      <td><code>{{ run.counts }}</code></td>
+      <td>{{ run.error_summary or '—' }}</td>
+      <td><a href="/runs/{{ run.id }}">Report</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

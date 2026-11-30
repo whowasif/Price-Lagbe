@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Activity — Price Lagbe{% endblock %}
+{% block content %}
+<h1>Activity</h1>
+<p class="lead">Every price write, new product, pending item, and failed item.</p>
+
+{% if not rows %}
+<div class="empty">No activity yet. Run a sync from the Dashboard.</div>
+{% else %}
+<div class="panel" style="overflow-x:auto">
+<table class="data">
+  <thead>
+    <tr>
+      <th>When</th><th>Type</th><th>Product</th><th>Old</th><th>New</th><th>Source</th><th>Result</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td>{{ r.when }}</td>
+      <td>{{ r.kind }}</td>
+      <td>{{ r.name }}{% if r.code %} <span style="color:var(--muted)">({{ r.code }})</span>{% endif %}</td>
+      <td>{{ r.old_price }}</td>
+      <td>{{ r.new_price }}</td>
+      <td>{% if r.source_url %}<a href="{{ r.source_url }}">link</a>{% else %}—{% endif %}</td>
+      <td><span class="badge badge-{{ r.status }}">{{ r.status }}</span> {{ r.reason }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

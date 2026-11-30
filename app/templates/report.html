@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Report — Price Lagbe{% endblock %}
+{% block content %}
+<h1>Latest report</h1>
+{% if not run %}
+<div class="empty">No report yet. Run a sync from the Dashboard.</div>
+{% else %}
+<p class="lead">Run #{{ run.id }} · {{ run.status }} · This page is also the email body when SMTP is configured.</p>
+<div class="report-frame">
+  {{ run.report_html | safe }}
+</div>
+{% endif %}
+{% endblock %}

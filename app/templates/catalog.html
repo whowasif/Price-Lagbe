@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Catalog — Price Lagbe{% endblock %}
+{% block content %}
+<h1>Catalog</h1>
+<p class="lead">Your products. Pause a product to skip it during a run.</p>
+
+<div class="actions">
+  <a class="btn" href="/catalog/export">Export CSV</a>
+  <form method="post" action="/catalog/import" enctype="multipart/form-data" style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center">
+    <input type="file" name="file" accept=".csv,text/csv" required>
+    <button class="btn" type="submit">Import CSV</button>
+  </form>
+</div>
+
+{% if not products %}
+<div class="empty">Catalog is empty. Import a CSV or use Load demo and run on the Dashboard.</div>
+{% else %}
+<div class="panel" style="overflow-x:auto">
+<table class="data">
+  <thead>
+    <tr>
+      <th>Code</th><th>MPN</th><th>Name</th><th>Price</th><th>Stock</th><th>Category</th><th>Source links</th><th>Paused</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for p in products %}
+    <tr>
+      <td>{{ p.product_code }}</td>
+      <td>{{ p.mpn or '—' }}</td>
+      <td>{{ p.name }}</td>
+      <td>{{ money(p.price_minor, p.currency) }}</td>
+      <td>{{ 'In stock' if p.in_stock else 'Not in stock' }}</td>
+      <td>{{ p.category }}</td>
+      <td>
+        {% for link in p.source_links %}
+          <div><a href="{{ link.url }}">{{ link.source.slot|upper }}</a></div>
+        {% else %}—{% endfor %}
+      </td>
+      <td>
+        <form method="post" action="/catalog/{{ p.id }}/pause">
+          <button class="btn" type="submit">{{ 'Resume' if p.paused else 'Pause' }}</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}
