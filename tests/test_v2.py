@@ -684,3 +684,49 @@ def test_file_manager_gets_system_libraries(monkeypatch):
     monkeypatch.delenv("LD_LIBRARY_PATH_ORIG")
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     assert "LD_LIBRARY_PATH" not in system_env()
+
+
+def test_progress_percent_and_status(env):
+    from app import jobs
+    from app.models import Job
+
+    s = env.session()
+    job = Job(kind="prices", category_ids=[36], category_names=["Graphics Card"], status="searching")
+    s.add(job); s.commit()
+    jobs._progress(s, job, "Reading", 40, phase="search")
+    pct, eta = jobs.percent(job.id)
+    assert pct == 40 and eta is None  # no estimate in the first seconds
+    jobs.PERCENT[job.id]["started"] -= 60
+    pct, eta = jobs.percent(job.id)
+    assert 80 <= eta <= 100  # 60 s for 40 % -> about 90 s left
+    r = env.client.get(f"/jobs/{job.id}/status").json()
+    assert r["percent"] == 40 and r["status"] == "searching"
+    jobs._done(job)
+    assert jobs.percent(job.id) == (None, None)
+    s.close()
+
+
+def test_run_sends_notifications(env, monkeypatch):
+    from app import notify
+
+    sent = []
+    monkeypatch.setattr(notify, "send", lambda title, body, path="/": sent.append((title, body, path)))
+    _gpu_shop(env)
+    env.api.add("MSI GeForce RTX 5060 8G VENTUS 2X OC 8GB GDDR7 Graphics Card", 40000, 36)
+    env.client.get("/start/prices")
+    env.client.post("/start/prices", data={"shop": "startech", "category": "36"})
+    assert [t for t, _b, _p in sent] == ["Update prices: search finished"]
+    assert "1 price/stock change(s) to review" in sent[0][1] and sent[0][2].startswith("/jobs/")
+
+
+def test_notification_text_for_writes(monkeypatch):
+    from types import SimpleNamespace
+
+    from app import notify
+
+    sent = []
+    monkeypatch.setattr(notify, "send", lambda title, body, path="/": sent.append((title, body)))
+    notify.write_done(SimpleNamespace(kind="new", id=3), 5, 1)
+    notify.write_done(SimpleNamespace(kind="prices", id=4), 7, 0)
+    assert sent[0] == ("Find new products: done", "5 written to your website, 1 failed. Click to see which.")
+    assert sent[1] == ("Update prices: done", "All 7 written to your website.")

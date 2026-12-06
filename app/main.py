@@ -377,7 +377,10 @@ def job_status(job_id: int, db: Session = Depends(get_db)):
     job = db.get(Job, job_id)
     if not job:
         return JSONResponse({"status": "missing"}, status_code=404)
-    return JSONResponse({"status": job.status, "progress": job.progress})
+    from app.jobs import percent
+
+    pct, eta = percent(job.id)
+    return JSONResponse({"status": job.status, "progress": job.progress, "percent": pct, "eta_s": eta})
 
 
 @app.post("/jobs/{job_id}/approve")

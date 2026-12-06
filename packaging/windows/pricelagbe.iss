@@ -36,10 +36,10 @@ Source: "..\..\dist\PriceLagbe\*"; DestDir: "{app}"; Flags: ignoreversion recurs
 Source: "..\USER-GUIDE.md"; DestDir: "{app}"; DestName: "USER-GUIDE.txt"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Price Lagbe"; Filename: "{app}\PriceLagbe.exe"
+Name: "{group}\Price Lagbe"; Filename: "{app}\PriceLagbe.exe"; AppUserModelID: "MISSolution.PriceLagbe"
 Name: "{group}\Price Lagbe user guide"; Filename: "{app}\USER-GUIDE.txt"
 Name: "{group}\Uninstall Price Lagbe"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\Price Lagbe"; Filename: "{app}\PriceLagbe.exe"; Tasks: desktopicon
+Name: "{autodesktop}\Price Lagbe"; Filename: "{app}\PriceLagbe.exe"; Tasks: desktopicon; AppUserModelID: "MISSolution.PriceLagbe"
 
 [Run]
 Filename: "{app}\PriceLagbe.exe"; Description: "Start Price Lagbe now"; Flags: nowait postinstall skipifsilent

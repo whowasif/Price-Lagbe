@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from app import startech
 from app.identity import CHECK, SURE, find_candidates
+from app import notify
 from app.mis_api import MisApi, MisApiError, friendly_error
 from app.models import (
     FAILED,
@@ -89,9 +90,33 @@ class Tools:
     sleep: Callable[[float], None] = field(default=lambda s: __import__("time").sleep(s))
 
 
-def _progress(db: Session, job: Job, text: str) -> None:
+# Percent done for running jobs (this process only): job id -> {"pct", "phase", "started"}.
+PERCENT: dict[int, dict] = {}
+
+
+def _progress(db: Session, job: Job, text: str, pct: float | None = None, *, phase: str = "") -> None:
     job.progress = text
+    if pct is not None:
+        state = PERCENT.get(job.id)
+        if state is None or (phase and state.get("phase") != phase):
+            state = PERCENT[job.id] = {"pct": 0.0, "phase": phase, "started": time.monotonic()}
+        state["pct"] = max(0.0, min(100.0, float(pct)))
     db.commit()
+
+
+def percent(job_id: int) -> tuple[float | None, int | None]:
+    """(percent done, estimated seconds left) for a running job, or (None, None)."""
+    state = PERCENT.get(job_id)
+    if not state:
+        return None, None
+    pct = state["pct"]
+    elapsed = time.monotonic() - state["started"]
+    eta = int(elapsed * (100 - pct) / pct) if pct >= 3 and elapsed >= 5 else None
+    return round(pct, 1), eta
+
+
+def _done(job: Job) -> None:
+    PERCENT.pop(job.id, None)
 
 
 # ---------------------------------------------------------------------------
@@ -99,8 +124,15 @@ def _progress(db: Session, job: Job, text: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _read_shop(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> tuple[dict[str, startech.Listing], dict[str, int], list[str]]:
-    """Listings by shop code, the website category each came from, and page errors."""
+def _read_shop(
+    db: Session, job: Job, pages: dict[str, str], tools: Tools, span: tuple[float, float] = (3, 95)
+) -> tuple[dict[str, startech.Listing], dict[str, int], list[str]]:
+    """Listings by shop code, the website category each came from, and page errors.
+
+    Progress moves from span[0] to span[1] percent while the category pages are read.
+    """
+    lo, hi = span
+    total_cats = max(1, len(job.category_ids))
     listings: dict[str, startech.Listing] = {}
     category_of: dict[str, int] = {}
     errors: list[str] = []
@@ -108,12 +140,16 @@ def _read_shop(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> tu
     for n, cid in enumerate(job.category_ids, start=1):
         url = pages.get(str(cid))
         label = names.get(cid, str(cid))
+        _progress(db, job, f"Reading StarTech: {label} (category {n} of {len(job.category_ids)})",
+                  lo + (hi - lo) * (n - 1) / total_cats, phase="search")
         if not url:
             errors.append(f"{label}: no StarTech page set")
             continue
 
         def on_page(page: int, count: int, label=label, n=n) -> None:
-            _progress(db, job, f"Reading StarTech: {label} (category {n} of {len(job.category_ids)}), page {page}, {count} products")
+            within = min(0.9, page * 0.5)  # pages per category are unknown until the last one
+            _progress(db, job, f"Reading StarTech: {label} (category {n} of {len(job.category_ids)}), page {page}, {count} products",
+                      lo + (hi - lo) * (n - 1 + within) / total_cats, phase="search")
 
         try:
             items = startech.list_category(url, fetch=tools.fetch, delay_s=tools.delay_s, on_page=on_page)
@@ -238,7 +274,7 @@ def search(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> None:
     logger.info("job %s %s START categories=%s", job.id, job.kind, list(zip(job.category_ids, job.category_names)))
     try:
         job.status = SEARCHING
-        _progress(db, job, "Reading your website's products…")
+        _progress(db, job, "Reading your website's products…", 1, phase="search")
         if job.kind == KIND_PRICES:
             _search_prices(db, job, pages, tools)
         elif job.kind == KIND_NEW:
@@ -251,7 +287,9 @@ def search(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> None:
         job.searched_at = _now()
         job.progress = ""
         db.commit()
+        _done(job)
         logger.info("job %s %s READY in %.1f s summary=%s", job.id, job.kind, time.monotonic() - started, job.summary)
+        notify.search_done(job)
     except Exception as exc:  # noqa: BLE001
         logger.exception("job %s search FAILED after %.1f s", job.id, time.monotonic() - started)
         db.rollback()
@@ -259,12 +297,14 @@ def search(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> None:
         job.error = friendly_error(exc)
         job.progress = ""
         db.commit()
+        _done(job)
+        notify.search_failed(job)
 
 
 def _search_prices(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> None:
     products = tools.api.products(job.category_ids)
     listings, _cat, errors = _read_shop(db, job, pages, tools)
-    _progress(db, job, "Matching products…")
+    _progress(db, job, "Matching products…", 96, phase="search")
     matches = _match_products(products, listings)
     counts = {"products": len(products), "found": 0, "check": 0, "notfound": 0, "changes": 0,
               "up": 0, "down": 0, "stock": 0, "listings": len(listings)}
@@ -309,7 +349,7 @@ def _price_group(item: JobItem, counts: dict | None = None) -> str:
 def _search_new(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> None:
     products = tools.api.products()  # all of them: a product may sit in another category
     listings, category_of, errors = _read_shop(db, job, pages, tools)
-    _progress(db, job, "Checking which products are already on your website…")
+    _progress(db, job, "Checking which products are already on your website…", 96, phase="search")
     by_code = {c: p for p in products if (c := _linked_code(p))}
     by_model = {str(p.get("model") or "").strip(): p for p in products if p.get("model")}
     counts = {"listings": len(listings), "exists": 0, "new": 0, "maybe": 0, "new_no_price": 0}
@@ -357,8 +397,8 @@ def _search_new(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> N
 
 def _search_fix(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> None:
     products = tools.api.products(job.category_ids, full=True)
-    listings, _cat, errors = _read_shop(db, job, pages, tools)
-    _progress(db, job, "Matching products…")
+    listings, _cat, errors = _read_shop(db, job, pages, tools, span=(3, 25))
+    _progress(db, job, "Matching products…", 27, phase="search")
     matches = _match_products(products, listings)
     counts = {"products": len(products), "to_update": 0, "check": 0, "notfound": 0, "unchanged": 0}
     to_detail: list[JobItem] = []
@@ -388,7 +428,8 @@ def _search_fix(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> N
         db.add(item)
     db.commit()
     for n, item in enumerate(to_detail, start=1):
-        _progress(db, job, f"Reading StarTech product details {n} of {len(to_detail)}…")
+        _progress(db, job, f"Reading StarTech product details {n} of {len(to_detail)}…",
+                  28 + 71 * (n - 1) / max(1, len(to_detail)), phase="search")
         if n > 1 and tools.delay_s:
             tools.sleep(tools.delay_s)
         try:
@@ -459,7 +500,7 @@ def write(db: Session, job: Job, item_ids: list[int], tools: Tools, options: dic
     logger.info("job %s WRITE start: %d item(s) options=%s", job.id, total, options)
     ok = bad = 0
     for n, item in enumerate(items, start=1):
-        _progress(db, job, f"Writing to your website: {n} of {total}…")
+        _progress(db, job, f"Writing to your website: {n} of {total}…", 100 * (n - 1) / max(1, total), phase="write")
         if item.result == R_DONE:
             continue
         try:
@@ -485,6 +526,8 @@ def write(db: Session, job: Job, item_ids: list[int], tools: Tools, options: dic
     job.written_at = _now()
     job.progress = ""
     db.commit()
+    _done(job)
+    notify.write_done(job, ok, bad)
 
 
 def _link(item: JobItem, tools: Tools) -> None:

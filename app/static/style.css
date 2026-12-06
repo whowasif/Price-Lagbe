@@ -344,3 +344,18 @@ details.advanced[open] > summary { margin-bottom: .8rem; color: var(--ink); }
 .support-actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .6rem; }
 .support-actions form { margin: 0; }
 .footer { max-width: 1180px; margin: 0 auto; padding: 0 16px 1.5rem; color: var(--muted); font-size: .8rem; }
+
+/* ---- progress bar ------------------------------------------------------ */
+.progress-panel { background: var(--surface, #fff); border: 1px solid var(--line, #dfe3ea); border-radius: 10px;
+  padding: 14px 16px; margin: 0 0 18px; }
+.progress-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+.progress-head #progress-pct { font-weight: 700; font-variant-numeric: tabular-nums; }
+.progress-track { height: 14px; background: #e7ebf0; border-radius: 7px; overflow: hidden; }
+.progress-fill { height: 100%; background: linear-gradient(90deg, #0f7a4f, #1f9d68); border-radius: 7px;
+  transition: width .6s ease; background-size: 40px 40px; position: relative; }
+.progress-fill::after { content: ""; position: absolute; inset: 0;
+  background-image: linear-gradient(45deg, rgba(255,255,255,.18) 25%, transparent 25%, transparent 50%,
+    rgba(255,255,255,.18) 50%, rgba(255,255,255,.18) 75%, transparent 75%);
+  background-size: 28px 28px; animation: progress-stripes 1s linear infinite; }
+@keyframes progress-stripes { from { background-position: 0 0; } to { background-position: 28px 0; } }
+.progress-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; margin-top: 8px; font-size: .92em; }

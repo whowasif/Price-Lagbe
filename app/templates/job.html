@@ -15,11 +15,14 @@
 </div>
 
 {% if job.status in ('searching', 'writing') %}
-<div class="flash info busy" id="live-progress">
-  <span class="spinner"></span>
-  <span><strong>{{ 'Searching' if job.status == 'searching' else 'Writing to your website' }}…</strong>
-    <span id="progress-text">{{ job.progress }}</span>
-    <span class="hint">This page updates by itself.</span></span>
+<div class="progress-panel" id="live-progress">
+  <div class="progress-head">
+    <strong>{{ 'Searching' if job.status == 'searching' else 'Writing to your website' }}…</strong>
+    <span><span id="progress-pct">0%</span><span id="progress-eta" class="muted"></span></span>
+  </div>
+  <div class="progress-track"><div class="progress-fill" id="progress-fill" style="width:0%"></div></div>
+  <div class="progress-foot"><span id="progress-text">{{ job.progress }}</span>
+    <span class="hint">You can leave this page or minimise the window — you'll get a notification when it's done.</span></div>
 </div>
 {% endif %}
 
@@ -236,13 +239,29 @@
   (function poll() {
     setTimeout(function () {
       fetch('/jobs/{{ job.id }}/status').then(function (r) { return r.json(); }).then(function (s) {
-        if (s.status === 'searching' || s.status === 'writing') {
-          var t = document.getElementById('progress-text'); if (t) t.textContent = s.progress || '';
-          poll();
-        } else { window.location.reload(); }
+        if (s.status === 'searching' || s.status === 'writing') { show(s); poll(); }
+        else { document.title = baseTitle; window.location.reload(); }
       }).catch(poll);
-    }, 2500);
+    }, 1500);
   })();
+  var baseTitle = document.title;
+  function fmt(sec) {
+    if (sec == null) return '';
+    if (sec < 60) return ' · less than a minute left';
+    var m = Math.round(sec / 60);
+    return m < 60 ? ' · about ' + m + ' min left' : ' · about ' + Math.floor(m / 60) + ' h ' + (m % 60) + ' min left';
+  }
+  function show(s) {
+    var t = document.getElementById('progress-text'); if (t) t.textContent = s.progress || '';
+    if (s.percent != null) {
+      var p = Math.floor(s.percent);
+      document.getElementById('progress-fill').style.width = s.percent + '%';
+      document.getElementById('progress-pct').textContent = p + '%';
+      document.getElementById('progress-eta').textContent = fmt(s.eta_s);
+      document.title = p + '% · ' + baseTitle;
+    }
+  }
+  fetch('/jobs/{{ job.id }}/status').then(function (r) { return r.json(); }).then(show).catch(function () {});
 </script>
 {% endif %}
 <script>

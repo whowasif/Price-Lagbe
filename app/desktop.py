@@ -166,6 +166,9 @@ def main() -> int:
     from app import __version__
 
     log.info("desktop start: version %s, port %s, frozen=%s", __version__, port, getattr(sys, "frozen", False))
+    from app import notify
+
+    notify.BASE_URL = f"http://127.0.0.1:{port}"
     server = Server(port)
     if not server.start():
         log.error("the local server did not start")

@@ -5,6 +5,7 @@ Priority: optional
 Architecture: amd64
 Installed-Size: @SIZE@
 Depends: libc6 (>= 2.35), xdg-utils
+Recommends: libnotify-bin
 Maintainer: MIS Solution <info@missolution.com.bd>
 Homepage: https://missolution.com.bd
 Description: Price Lagbe - keep your website in line with StarTech
