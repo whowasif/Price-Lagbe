@@ -21,8 +21,8 @@ Keep the small window open while you work — closing it stops Price Lagbe.
 
 Go to **Setup → Website**:
 1. Website address: `https://missolution.com.bd`
-2. Access key: paste the key (the same value as `PRICE_LAGBE_API_KEY` on the website server), then **Save**.
-3. Click **Test connection**. It should say *Connected. Your website has N products.*
+2. Access key: paste the key (the same value as `PRICE_LAGBE_API_KEY` on the website server).
+3. Click **Save and test connection**. It should say *Connected. Your website has N products.*
 
 ## 3. Daily use
 

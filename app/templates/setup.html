@@ -35,11 +35,11 @@
         <label class="small"><input type="checkbox" name="clear_key" value="1"> remove it</label>
       {% else %}<span class="pill pill-bad">missing</span>{% endif %}
     </p>
-    <div><button class="btn btn-primary" type="submit">Save</button></div>
-  </form>
-  <form method="post" action="/setup/test">
-    <button class="btn" type="submit">Test connection</button>
-    <span class="hint">Only reads your product list; changes nothing.</span>
+    <div>
+      <button class="btn btn-primary" type="submit" name="then_test" value="1">Save and test connection</button>
+      <button class="btn" type="submit">Save only</button>
+      <span class="hint">The test only reads your product list; it changes nothing.</span>
+    </div>
   </form>
 </section>
 

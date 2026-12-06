@@ -471,6 +471,20 @@ def test_setup_website_and_test(env):
     env.api.add("x", 1, 36)
     r = env.client.post("/setup/test")
     assert "Connected. Your website has 1 products." in r.text
+    r = env.client.post("/setup/website", data={"base_url": "https://example.com", "access_key": "k2", "then_test": "1"})
+    assert "access key saved. Connected. Your website has 1 products." in r.text
+
+
+def test_missing_key_gives_clear_message():
+    import httpx
+
+    from app.mis_api import MisApi, MisApiError
+
+    sent = []
+    api = MisApi("http://site", "  ", client=httpx.Client(transport=httpx.MockTransport(lambda r: sent.append(r))))
+    with pytest.raises(MisApiError, match="No access key is saved"):
+        api.products()
+    assert not sent, "nothing is sent without a key"
 
 
 def test_old_website_api_is_refused():

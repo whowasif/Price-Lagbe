@@ -34,7 +34,7 @@ def friendly_error(exc: Exception) -> str:
     if isinstance(exc, httpx.TimeoutException):
         return "The website took too long to answer."
     if status == 401:
-        return "The website refused the access key (check STORE_API_TOKEN)."
+        return "The website refused the access key. Check it in Setup → Website."
     if status == 503:
         return "The website's Store API is switched off (PRICE_LAGBE_API_KEY missing on the server)."
     if status and status >= 500:
@@ -53,7 +53,7 @@ class MisApi:
     def from_settings(cls, website: dict[str, Any], client: httpx.Client | None = None) -> "MisApi":
         from app.paths import read_saved_key
 
-        token = os.environ.get(website.get("token_env") or TOKEN_ENV, "") or read_saved_key()
+        token = (os.environ.get(website.get("token_env") or TOKEN_ENV, "") or read_saved_key()).strip()
         return cls(base_url=(website.get("base_url") or "").rstrip("/"), token=token, client=client)
 
     def _http(self) -> httpx.Client:
@@ -71,6 +71,8 @@ class MisApi:
             raise MisApiError("The website address is not set (Setup → Website).")
         headers = kwargs.pop("headers", {})
         if auth:
+            if not self.token.strip():
+                raise MisApiError("No access key is saved. Paste it in Setup → Website and click “Save and test connection”.")
             headers["Authorization"] = f"Bearer {self.token}"
         started = time.monotonic()
         what = _describe(kwargs)

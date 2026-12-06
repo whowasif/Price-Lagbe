@@ -510,6 +510,7 @@ def setup_website(
     base_url: str = Form(""),
     access_key: str = Form(""),
     clear_key: str = Form(""),
+    then_test: str = Form(""),
     db: Session = Depends(get_db),
 ):
     url = base_url.strip().rstrip("/")
@@ -520,23 +521,31 @@ def setup_website(
         save_key("")
         logger.info("access key removed from this computer")
         return _redirect("/setup?tab=website", "Website address saved. Access key removed from this computer.")
+    saved = "Website address saved."
     if access_key.strip():
         save_key(access_key)
         logger.info("access key saved on this computer (%d characters)", len(access_key.strip()))
-        return _redirect("/setup?tab=website", "Website address and access key saved. Use “Test connection” to check them.")
-    return _redirect("/setup?tab=website", "Website address saved.")
+        saved = "Website address and access key saved."
+    if then_test == "1":
+        msg, kind = _test_connection(db)
+        return _redirect("/setup?tab=website", f"{saved} {msg}", kind)
+    return _redirect("/setup?tab=website", saved)
+
+
+def _test_connection(db: Session) -> tuple[str, str]:
+    api = app.state.make_tools(db).api
+    try:
+        n = len(api.products())
+        return f"Connected. Your website has {n:,} products.", "ok"
+    except Exception as exc:  # noqa: BLE001
+        return "Could not connect: " + friendly_error(exc), "error"
+    finally:
+        api.close()
 
 
 @app.post("/setup/test")
 def setup_test(db: Session = Depends(get_db)):
-    api = app.state.make_tools(db).api
-    try:
-        n = len(api.products())
-        msg, kind = f"Connected. Your website has {n:,} products.", "ok"
-    except Exception as exc:  # noqa: BLE001
-        msg, kind = "Could not connect: " + friendly_error(exc), "error"
-    finally:
-        api.close()
+    msg, kind = _test_connection(db)
     return _redirect("/setup?tab=website", msg, kind)
 
 
