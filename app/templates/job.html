@@ -1,0 +1,277 @@
+{% extends "base.html" %}
+{% block title %}#{{ job.id }} {{ KINDS[job.kind].title }} — Price Lagbe{% endblock %}
+{% block content %}
+{% set s = job.summary or {} %}
+{% set st = JOB_STATUS.get(job.status, (job.status, 'muted')) %}
+<div class="page-head">
+  <div>
+    <p class="small muted"><a href="/history">History</a> › Run #{{ job.id }}</p>
+    <h1>{{ KINDS[job.kind].title }} <span class="pill pill-{{ st[1] }}">{{ st[0] }}</span></h1>
+    <p class="lead">StarTech · {{ (job.category_names or []) | join(', ') }} · started {{ local_time(job.created_at) }}</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn" href="/start/{{ job.kind }}">New run</a>
+  </div>
+</div>
+
+{% if job.status in ('searching', 'writing') %}
+<div class="flash info busy" id="live-progress">
+  <span class="spinner"></span>
+  <span><strong>{{ 'Searching' if job.status == 'searching' else 'Writing to your website' }}…</strong>
+    <span id="progress-text">{{ job.progress }}</span>
+    <span class="hint">This page updates by itself.</span></span>
+</div>
+{% endif %}
+
+{% if job.status == 'failed' %}
+<div class="callout callout-bad"><div><strong>This run failed.</strong> {{ job.error }}
+  <div class="small">If the reason isn't clear, open <a href="/setup?tab=log">Setup → Log</a> and use <strong>Save support file</strong>.</div></div></div>
+{% endif %}
+
+{% if job.status in ('ready', 'writing') %}
+<section class="panel summary">
+  <h2>Summary</h2>
+  {% if job.kind == 'prices' %}
+  <p class="summary-text">Your website has <strong>{{ s.products }}</strong> products in these categories.
+    <strong>{{ s.found }}</strong> were found on StarTech ({{ s.listings }} StarTech products read).
+    <strong>{{ s.changes }}</strong> have a different price or stock{% if s.changes %} ({{ s.down }} cheaper, {{ s.up }} dearer{% if s.stock %}, {{ s.stock }} stock changes{% endif %}){% endif %}.
+    {% if s.check %}<strong>{{ s.check }}</strong> need you to check the match. {% endif %}
+    {% if s.notfound %}{{ s.notfound }} were not found on StarTech.{% endif %}</p>
+  <div class="cards">
+    <div class="card card-muted"><div class="card-value">{{ s.products }}</div><div class="card-label">Your products</div></div>
+    <div class="card card-ok"><div class="card-value">{{ s.found }}</div><div class="card-label">Found on StarTech</div></div>
+    <div class="card card-info"><div class="card-value">{{ s.changes }}</div><div class="card-label">Price / stock changes</div></div>
+    <div class="card card-wait"><div class="card-value">{{ s.check }}</div><div class="card-label">Please check</div></div>
+  </div>
+  {% elif job.kind == 'new' %}
+  <p class="summary-text">StarTech has <strong>{{ s.listings }}</strong> products in these categories.
+    <strong>{{ s.exists }}</strong> are already on your website.
+    <strong>{{ s.new }}</strong> are new{% if s.new_no_price %} ({{ s.new_no_price }} of them have no price on StarTech and can't be added){% endif %}.
+    {% if s.maybe %}<strong>{{ s.maybe }}</strong> look similar to a product you already have.{% endif %}</p>
+  <div class="cards">
+    <div class="card card-muted"><div class="card-value">{{ s.listings }}</div><div class="card-label">StarTech products</div></div>
+    <div class="card card-muted"><div class="card-value">{{ s.exists }}</div><div class="card-label">Already on website</div></div>
+    <div class="card card-ok"><div class="card-value">{{ s.new }}</div><div class="card-label">New</div></div>
+    <div class="card card-wait"><div class="card-value">{{ s.maybe }}</div><div class="card-label">Maybe duplicates</div></div>
+  </div>
+  {% else %}
+  <p class="summary-text">Your website has <strong>{{ s.products }}</strong> products in these categories.
+    <strong>{{ s.to_update }}</strong> have different specs, brand or photos on StarTech.
+    {% if s.check %}<strong>{{ s.check }}</strong> need you to check the match. {% endif %}
+    {% if s.unchanged %}{{ s.unchanged }} already match. {% endif %}
+    {% if s.notfound %}{{ s.notfound }} were not found on StarTech.{% endif %}</p>
+  <div class="cards">
+    <div class="card card-muted"><div class="card-value">{{ s.products }}</div><div class="card-label">Your products</div></div>
+    <div class="card card-info"><div class="card-value">{{ s.to_update }}</div><div class="card-label">Details to update</div></div>
+    <div class="card card-wait"><div class="card-value">{{ s.check }}</div><div class="card-label">Please check</div></div>
+    <div class="card card-muted"><div class="card-value">{{ s.notfound }}</div><div class="card-label">Not found</div></div>
+  </div>
+  {% endif %}
+  {% if done or failed %}
+  <p class="small">Written so far: <strong>{{ done }}</strong> done{% if failed %}, <strong class="bad-text">{{ failed }} failed</strong> (see the Result column; details in <a href="/setup?tab=log">Setup → Log</a>){% endif %}.</p>
+  {% endif %}
+  {% if stale %}
+  <div class="callout callout-wait small">These prices were read {{ ago(job.searched_at) }}. StarTech may have changed them since — consider a <a href="/start/prices">new run</a> before approving.</div>
+  {% endif %}
+  {% if s.errors %}
+  <details class="small"><summary class="bad-text">{{ s.errors|length }} StarTech page(s) could not be read</summary>
+    <ul>{% for e in s.errors %}<li>{{ e }}</li>{% endfor %}</ul></details>
+  {% endif %}
+</section>
+
+<div class="tabs">
+  {% for g in order %}
+  <a class="tab {{ 'active' if g == group }}" href="/jobs/{{ job.id }}?group={{ g }}">{{ GROUPS[g][0] }} <span class="pill pill-{{ GROUPS[g][1] }}">{{ counts.get(g, 0) }}</span></a>
+  {% endfor %}
+</div>
+<p class="hint">{{ GROUPS[group][3] }}</p>
+
+<form method="get" action="/jobs/{{ job.id }}" class="toolbar">
+  <input type="hidden" name="group" value="{{ group }}">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search by name…" aria-label="Search by name">
+  <button class="btn btn-small" type="submit">Search</button>
+  {% if q %}<a class="small" href="/jobs/{{ job.id }}?group={{ group }}">clear</a>{% endif %}
+  <span class="muted small">{{ total }} row{{ 's' if total != 1 }}</span>
+</form>
+
+{% if rows %}
+<form method="post" action="/jobs/{{ job.id }}/approve" id="approve-form">
+  <input type="hidden" name="group" value="{{ group }}">
+  <input type="hidden" name="q" value="{{ q }}">
+  <input type="hidden" name="page" value="{{ page }}">
+  <div class="table-scroll">
+  <table class="data job-table">
+    <thead>
+      <tr>
+        {% if can_approve %}<th class="center"><input type="checkbox" id="check-page" aria-label="Select all on this page"></th>{% endif %}
+        {% if job.kind == 'prices' %}
+          <th>Product on your website</th><th>StarTech product</th><th class="num">Your price</th><th class="num">StarTech</th><th class="num">Change</th><th>Stock</th>
+        {% elif job.kind == 'new' %}
+          <th></th><th>StarTech product</th><th class="num">Price</th><th>Stock</th><th>{{ 'On your website' if group != 'new' else 'Key specs' }}</th>
+        {% else %}
+          <th></th><th>Product on your website</th><th>StarTech product</th><th>What changes</th>
+        {% endif %}
+        <th>Result</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for r in rows %}
+      <tr class="{{ 'row-done' if r.result == 'done' }} {{ 'row-warn' if r.result == 'failed' }}">
+        {% if can_approve %}
+        <td class="center">
+          {% if r.result != 'done' and not (job.kind == 'new' and group == 'new' and not r.shop_price) %}
+          <input type="checkbox" class="row-box" name="item" value="{{ r.id }}" aria-label="Select {{ r.shop_name or r.mis_name }}">
+          {% endif %}
+        </td>
+        {% endif %}
+
+        {% if job.kind == 'prices' %}
+          <td><span class="prod-name">{{ r.mis_name }}</span> <span class="hint">#{{ r.mis_id }}</span></td>
+          <td>
+            {% if r.group == 'check' and r.result != 'done' %}
+              <select name="choice_{{ r.id }}" class="choice" aria-label="StarTech product for {{ r.mis_name }}">
+                {% for c in r.data.candidates %}
+                <option value="{{ c.code }}" {% if c.code == r.shop_code %}selected{% endif %}>{{ c.name }} — {{ taka(c.price) }}{% if not c.in_stock %} (out of stock){% endif %}</option>
+                {% endfor %}
+              </select>
+              <div class="hint">{{ r.note }}</div>
+            {% elif r.shop_code %}
+              <a href="{{ r.shop_url }}" target="_blank" rel="noopener">{{ r.shop_name }}</a>
+              {% if r.need_link %}<div class="hint">{{ r.note }}</div>{% endif %}
+            {% else %}<span class="muted small">{{ r.note }}</span>{% endif %}
+          </td>
+          <td class="num">{{ taka(r.mis_price) }}</td>
+          <td class="num">{% if r.shop_code %}{{ taka(r.shop_price) }}{% if r.shop_regular_price and r.shop_price and r.shop_regular_price > r.shop_price %}<div class="hint"><s>{{ taka(r.shop_regular_price) }}</s></div>{% endif %}{% endif %}</td>
+          <td class="num">{% if r.shop_in_stock and r.shop_price and r.shop_price != r.mis_price %}
+            <span class="delta {{ 'down' if r.shop_price < r.mis_price else 'up' }}">{{ change_pct(r.mis_price, r.shop_price) }}</span>{% endif %}</td>
+          <td class="small">{% if r.shop_code %}
+            {% if r.shop_in_stock != r.mis_in_stock %}{{ 'In stock' if r.mis_in_stock else 'Out' }} → <strong>{{ 'In stock' if r.shop_in_stock else 'Out of stock' }}</strong>
+            {% else %}{{ 'In stock' if r.shop_in_stock else 'Out of stock' }}{% endif %}{% endif %}</td>
+
+        {% elif job.kind == 'new' %}
+          <td class="thumb-cell">{% if r.shop_image %}<img class="thumb" src="{{ r.shop_image }}" alt="" loading="lazy">{% endif %}</td>
+          <td><a href="{{ r.shop_url }}" target="_blank" rel="noopener" class="prod-name">{{ r.shop_name }}</a></td>
+          <td class="num">{{ taka(r.shop_price) }}{% if not r.shop_price %}<div class="hint">no price</div>{% endif %}</td>
+          <td class="small">{{ 'In stock' if r.shop_in_stock else 'Out of stock' }}</td>
+          <td class="small">
+            {% if group == 'new' %}{{ (r.data.highlights or [])[:3] | join(' · ') }}
+            {% elif r.mis_id %}<span class="hint">{{ r.note }}</span><br>#{{ r.mis_id }} {{ r.mis_name }}{% endif %}
+          </td>
+
+        {% else %}
+          {% set cur = r.data.current or {} %}{% set new = r.data.proposed or {} %}
+          <td class="thumb-cell">{% if r.mis_image %}<img class="thumb" src="{{ r.mis_image if r.mis_image.startswith('http') else site_url ~ r.mis_image }}" alt="" loading="lazy" onerror="this.remove()">{% endif %}</td>
+          <td><span class="prod-name">{{ r.mis_name }}</span> <span class="hint">#{{ r.mis_id }}</span></td>
+          <td>
+            {% if r.group == 'check' and r.result != 'done' %}
+              <select name="choice_{{ r.id }}" class="choice" aria-label="StarTech product for {{ r.mis_name }}">
+                {% for c in r.data.candidates %}<option value="{{ c.code }}" {% if c.code == r.shop_code %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+              </select>
+              <div class="hint">{{ r.note }}</div>
+            {% elif r.shop_code %}<a href="{{ r.shop_url }}" target="_blank" rel="noopener">{{ r.shop_name }}</a>
+            {% else %}<span class="muted small">{{ r.note }}</span>{% endif %}
+          </td>
+          <td class="small">
+            {% if new %}
+              {% if new.brand and new.brand != cur.brand %}Brand: {{ cur.brand or '—' }} → <strong>{{ new.brand }}</strong><br>{% endif %}
+              Specs: {{ (cur.specs or {})|length }} → <strong>{{ (new.specs or {})|length }}</strong> ·
+              Photos: {{ (cur.photos or [])|length }} → {{ (new.photos or [])|length }} available
+              <details><summary>Compare specs</summary>
+                <table class="kv-compare">
+                  <tr><th>StarTech</th><th>Now on your website</th></tr>
+                  {% for k, v in (new.specs or {}).items() %}<tr><td><strong>{{ k }}</strong>: {{ v }}</td><td></td></tr>{% endfor %}
+                  {% for k, v in (cur.specs or {}).items() %}<tr><td></td><td><strong>{{ k }}</strong>: {{ v }}</td></tr>{% endfor %}
+                </table>
+              </details>
+            {% elif r.group == 'check' %}<span class="hint">Details are read from StarTech when you approve.</span>{% endif %}
+          </td>
+        {% endif %}
+
+        <td class="small result-cell">
+          {% if r.result == 'done' %}<span class="pill pill-ok">Done</span> {{ r.result_message }}
+          {% elif r.result == 'failed' %}<span class="pill pill-bad">Failed</span> {{ r.result_message }}{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+
+  {% if pages_n > 1 %}
+  <div class="pager">
+    {% if page > 1 %}<a class="btn btn-small" href="/jobs/{{ job.id }}?group={{ group }}&q={{ q|urlencode }}&page={{ page - 1 }}">← Previous</a>{% endif %}
+    <span class="small muted">Page {{ page }} of {{ pages_n }}</span>
+    {% if page < pages_n %}<a class="btn btn-small" href="/jobs/{{ job.id }}?group={{ group }}&q={{ q|urlencode }}&page={{ page + 1 }}">Next →</a>{% endif %}
+  </div>
+  {% endif %}
+
+  {% if can_approve and pending_in_group %}
+  <div class="save-bar approve-bar">
+    <span class="small"><strong id="sel-count">0</strong> selected on this page</span>
+    {% if job.kind == 'fix' %}
+    <label class="small"><input type="checkbox" name="replace_photos" value="1"> Also replace photos <span class="hint">(otherwise photos are only added where a product has none)</span></label>
+    {% endif %}
+    <span class="spacer"></span>
+    {% if job.kind == 'new' and group == 'maybe' %}
+    <button class="btn" type="submit" name="action" value="link" data-needs-selection>Same product — link</button>
+    <button class="btn btn-primary" type="submit" name="action" value="apply" data-needs-selection>Add as new product</button>
+    {% else %}
+    {% if group != 'check' and group != 'maybe' %}
+    <button class="btn" type="submit" name="scope" value="all" data-confirm="Approve all {{ pending_in_group }} not-yet-written rows in “{{ GROUPS[group][0] }}” (all pages)?{% if job.kind == 'new' %} Products without a price are skipped.{% endif %}">Approve all {{ pending_in_group }}</button>
+    {% endif %}
+    <button class="btn btn-primary" type="submit" name="action" value="apply" data-needs-selection>{{ KINDS[job.kind].approve }}</button>
+    {% endif %}
+  </div>
+  {% endif %}
+</form>
+{% else %}
+<p class="empty muted">Nothing here{% if q %} for “{{ q }}”{% endif %}.</p>
+{% endif %}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if job.status in ('searching', 'writing') %}
+<script>
+  (function poll() {
+    setTimeout(function () {
+      fetch('/jobs/{{ job.id }}/status').then(function (r) { return r.json(); }).then(function (s) {
+        if (s.status === 'searching' || s.status === 'writing') {
+          var t = document.getElementById('progress-text'); if (t) t.textContent = s.progress || '';
+          poll();
+        } else { window.location.reload(); }
+      }).catch(poll);
+    }, 2500);
+  })();
+</script>
+{% endif %}
+<script>
+  (function () {
+    var form = document.getElementById('approve-form');
+    if (!form) return;
+    var boxes = form.querySelectorAll('.row-box');
+    var all = document.getElementById('check-page');
+    var count = document.getElementById('sel-count');
+    function update() {
+      var n = form.querySelectorAll('.row-box:checked').length;
+      if (count) count.textContent = n;
+    }
+    if (all) all.addEventListener('change', function () { boxes.forEach(function (b) { b.checked = all.checked; }); update(); });
+    boxes.forEach(function (b) { b.addEventListener('change', update); });
+    // Picking a different StarTech product in a "Please check" row selects that row.
+    form.querySelectorAll('select.choice').forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        var box = sel.closest('tr').querySelector('.row-box'); if (box) { box.checked = true; update(); }
+      });
+    });
+    form.addEventListener('submit', function (e) {
+      var btn = e.submitter;
+      if (btn && btn.dataset.confirm && !confirm(btn.dataset.confirm)) { e.preventDefault(); return; }
+      if (btn && btn.hasAttribute('data-needs-selection') && !form.querySelector('.row-box:checked')) {
+        e.preventDefault(); alert('Tick at least one row first.');
+      }
+    });
+    update();
+  })();
+</script>
+{% endblock %}

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}History — Price Lagbe{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>History</h1>
+    <p class="lead">Every run, newest first. Open one to see its list and what was written.</p>
+  </div>
+</div>
+{% if runs %}
+{% include "_runs.html" %}
+{% else %}
+<p class="muted">No runs yet.</p>
+{% endif %}
+{% endblock %}

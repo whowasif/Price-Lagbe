@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Setup — Price Lagbe{% endblock %}
+{% block scripts %}
+<script>var b = document.getElementById('log-box'); if (b) b.scrollTop = b.scrollHeight;</script>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Setup</h1>
+    <p class="lead">Which website to write to, and which StarTech page belongs to each of your categories.</p>
+  </div>
+</div>
+
+<div class="tabs">
+  <a class="tab {{ 'active' if tab == 'website' }}" href="/setup?tab=website">Website</a>
+  <a class="tab {{ 'active' if tab == 'categories' }}" href="/setup?tab=categories">Categories</a>
+  <a class="tab {{ 'active' if tab == 'shops' }}" href="/setup?tab=shops">Shops</a>
+  <a class="tab {{ 'active' if tab == 'log' }}" href="/setup?tab=log">Log</a>
+</div>
+
+{% if tab == 'website' %}
+<section class="panel">
+  <h2>Your website</h2>
+  <form method="post" action="/setup/website" class="stack-form">
+    <label class="field">Website address
+      <input name="base_url" value="{{ website.base_url }}" placeholder="https://missolution.com.bd" required>
+    </label>
+    <label class="field">Access key
+      <input type="password" name="access_key" autocomplete="off" placeholder="{{ 'Saved — leave empty to keep it' if has_token else 'Paste the access key here' }}">
+      <span class="hint">The same value as <code>PRICE_LAGBE_API_KEY</code> on the website server. It is kept only on this computer and never shown or written to the log.</span>
+    </label>
+    <p class="small">Access key:
+      {% if key_source == 'env' %}<span class="pill pill-ok">set</span> from the <code>STORE_API_TOKEN</code> environment setting
+      {% elif key_source == 'saved' %}<span class="pill pill-ok">saved on this computer</span>
+        <label class="small"><input type="checkbox" name="clear_key" value="1"> remove it</label>
+      {% else %}<span class="pill pill-bad">missing</span>{% endif %}
+    </p>
+    <div><button class="btn btn-primary" type="submit">Save</button></div>
+  </form>
+  <form method="post" action="/setup/test">
+    <button class="btn" type="submit">Test connection</button>
+    <span class="hint">Only reads your product list; changes nothing.</span>
+  </form>
+</section>
+
+{% elif tab == 'categories' %}
+<section class="panel">
+  <div class="section-head">
+    <h2>StarTech page for each category</h2>
+    <form method="post" action="/setup/categories/refresh"><button class="btn btn-small" type="submit">Re-read categories from website</button></form>
+  </div>
+  <p class="hint">Paste the StarTech category page (for example <code>https://www.startech.com.bd/component/graphics-card</code>). Leave empty if StarTech doesn't sell that category — it will be greyed out when starting a run.</p>
+  {% if not tree %}<p class="muted">No categories read yet. Use “Re-read categories from website”.</p>{% endif %}
+  <form method="post" action="/setup/pages">
+    <div class="table-scroll">
+    <table class="data cat-table">
+      <thead><tr><th>Your category</th><th>StarTech page</th></tr></thead>
+      <tbody>
+      {% for p in tree %}
+        <tr class="cat-row-parent"><td><strong>{{ p.name }}</strong></td>
+          <td><div class="cell-link"><input class="cell-input" name="page_{{ p.id }}" value="{{ p.page }}" aria-label="StarTech page for {{ p.name }}">{% if p.page %}<a href="{{ p.page }}" target="_blank" rel="noopener" title="Open">↗</a>{% endif %}</div></td></tr>
+        {% for c in p.children %}
+        <tr><td class="indent">{{ c.name }}</td>
+          <td><div class="cell-link"><input class="cell-input" name="page_{{ c.id }}" value="{{ c.page }}" aria-label="StarTech page for {{ c.name }}">{% if c.page %}<a href="{{ c.page }}" target="_blank" rel="noopener" title="Open">↗</a>{% endif %}</div></td></tr>
+        {% endfor %}
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <div class="save-bar"><span class="muted small">Saved together.</span><button class="btn btn-primary" type="submit">Save category pages</button></div>
+  </form>
+</section>
+
+{% elif tab == 'log' %}
+<section class="panel">
+  <div class="section-head">
+    <h2>Debug log</h2>
+    <span class="small"><a href="/setup?tab=log">Refresh</a> · <a href="/setup/log.txt">Download log</a></span>
+  </div>
+  <div class="callout callout-info">
+    <div><strong>Something went wrong?</strong> Click <strong>Save support file</strong> and send that file. It contains the log, the app version and your system type — never your access key.</div>
+    <div class="support-actions">
+      <a class="btn btn-primary" href="/support/file">Save support file</a>
+      <form method="post" action="/support/open-log-folder"><button class="btn" type="submit">Open log folder</button></form>
+    </div>
+  </div>
+  <p class="hint">Every StarTech page read, every call to your website (without the access key or photo data), each matching decision and each write. Newest at the bottom. Full file: <code>{{ log_file }}</code></p>
+  <pre class="log-box" id="log-box">{{ log_text or 'Nothing logged yet.' }}</pre>
+</section>
+{% else %}
+<section class="panel">
+  <h2>Shops</h2>
+  <p><span class="pill pill-ok">On</span> <strong>StarTech</strong> — prices, stock, specs and photos. Waits {{ shops.startech.delay_s }} s between pages to be polite.</p>
+  <p><span class="pill pill-muted">Off</span> <strong>Ryans</strong> — {{ shops.ryans.note }} Price Lagbe does not try to get around that protection. If Ryans offers you a product/price feed, it can be added as a source.</p>
+</section>
+{% endif %}
+{% endblock %}

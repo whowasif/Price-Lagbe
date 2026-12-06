@@ -4,27 +4,37 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Price Lagbe{% endblock %}</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/style.css?v=12">
 </head>
 <body>
-  <div class="shell">
-    <header class="topbar">
+  <header class="topbar">
+    <div class="topbar-inner">
       <a class="brand" href="/">Price <span>Lagbe</span></a>
       <nav class="nav">
-        <a href="/" class="{{ 'active' if nav == 'dashboard' else '' }}">Dashboard</a>
-        <a href="/sources" class="{{ 'active' if nav == 'sources' else '' }}">Sources</a>
-        <a href="/catalog" class="{{ 'active' if nav == 'catalog' else '' }}">Catalog</a>
-        <a href="/activity" class="{{ 'active' if nav == 'activity' else '' }}">Activity</a>
-        <a href="/review" class="{{ 'active' if nav == 'review' else '' }}">Review</a>
-        <a href="/runs" class="{{ 'active' if nav == 'runs' else '' }}">Runs</a>
-        <a href="/report" class="{{ 'active' if nav == 'report' else '' }}">Latest report</a>
-        <a href="/settings" class="{{ 'active' if nav == 'settings' else '' }}">Settings</a>
+        <a href="/" class="{{ 'active' if nav == 'home' }}">Home</a>
+        <a href="/start/prices" class="{{ 'active' if nav == 'prices' }}">Update prices</a>
+        <a href="/start/new" class="{{ 'active' if nav == 'new' }}">Find new products</a>
+        <a href="/start/fix" class="{{ 'active' if nav == 'fix' }}">Fix details</a>
+        <a href="/history" class="{{ 'active' if nav == 'history' }}">History</a>
+        <a href="/setup" class="{{ 'active' if nav == 'setup' }}">Setup</a>
       </nav>
-    </header>
+    </div>
+  </header>
+
+  <main class="shell">
+    {% if active_job and (not job or job.id != active_job.id) %}
+    <div class="flash info busy">
+      <span class="spinner"></span>
+      <span>{{ KINDS[active_job.kind].title }} is working{% if active_job.progress %}: {{ active_job.progress }}{% endif %}.
+        <a href="/jobs/{{ active_job.id }}">Open it</a></span>
+    </div>
+    {% endif %}
     {% if flash %}
-    <div class="flash {{ flash_type or '' }}">{{ flash }}</div>
+    <div class="flash {{ flash_type }}">{{ flash }}</div>
     {% endif %}
     {% block content %}{% endblock %}
-  </div>
+  </main>
+  <footer class="footer">Price Lagbe {{ app_version }} · <a href="/setup?tab=log">Log &amp; support</a></footer>
+  {% block scripts %}{% endblock %}
 </body>
 </html>

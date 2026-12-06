@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Price Lagbe
+Comment=Keep your website in line with StarTech
+Exec=pricelagbe
+Icon=pricelagbe
+Terminal=false
+Categories=Office;Utility;
+StartupNotify=true

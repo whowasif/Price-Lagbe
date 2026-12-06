@@ -1,0 +1,26 @@
+<div class="table-scroll">
+<table class="data">
+  <thead><tr><th>Run</th><th>What</th><th>Categories</th><th>Result</th><th>When</th><th></th></tr></thead>
+  <tbody>
+  {% for r in runs %}
+  {% set st = JOB_STATUS.get(r.status, (r.status, 'muted')) %}
+  {% set s = r.summary or {} %}
+  <tr>
+    <td><a href="/jobs/{{ r.id }}">#{{ r.id }}</a></td>
+    <td>{{ KINDS[r.kind].title }}</td>
+    <td class="small">{{ (r.category_names or [])[:4] | join(', ') }}{% if (r.category_names or [])|length > 4 %} +{{ (r.category_names|length) - 4 }} more{% endif %}</td>
+    <td class="small">
+      <span class="pill pill-{{ st[1] }}">{{ st[0] }}</span>
+      {% if r.status in ('ready', 'writing') %}
+        {% if r.kind == 'prices' %}{{ s.changes or 0 }} changes · {{ s.check or 0 }} to check
+        {% elif r.kind == 'new' %}{{ s.new or 0 }} new · {{ s.maybe or 0 }} maybe
+        {% else %}{{ s.to_update or 0 }} to update · {{ s.check or 0 }} to check{% endif %}
+      {% elif r.status == 'failed' %}<span class="muted">{{ r.error[:80] }}</span>{% endif %}
+    </td>
+    <td class="small muted" title="{{ local_time(r.created_at) }}">{{ ago(r.created_at) }}</td>
+    <td><a class="btn btn-small" href="/jobs/{{ r.id }}">Open</a></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>

@@ -1,3 +1,3 @@
-"""Price Lagbe — weekly price sync for your store."""
+"""Price Lagbe — keep your website in line with StarTech, with your approval."""
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"

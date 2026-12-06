@@ -1,91 +1,85 @@
-"""Read/write app_settings rows; seed defaults."""
+"""Settings kept in the app_settings table."""
 
 from __future__ import annotations
 
+import copy
+import json
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.config import (
-    DEFAULT_EMAIL,
-    DEFAULT_PRICE_RULE,
-    DEFAULT_SCHEDULE,
-    DEFAULT_SOURCES,
-    DEFAULT_STORE_API,
-)
-from app.models import AppSetting, Source
+from app.models import AppSetting
+
+DEFAULT_WEBSITE = {
+    "base_url": "https://missolution.com.bd",
+    "token_env": "STORE_API_TOKEN",
+}
+
+DEFAULT_SHOPS = {
+    "startech": {"name": "StarTech", "enabled": True, "delay_s": 1.0},
+    "ryans": {
+        "name": "Ryans",
+        "enabled": False,
+        "note": "Ryans blocks automatic reading (Cloudflare), so it can't be used.",
+    },
+}
+
+_DEFAULT_PAGES = json.loads((Path(__file__).parent / "default_pages.json").read_text(encoding="utf-8"))
 
 
-def get_setting(db: Session, key: str, default: dict | None = None) -> dict[str, Any]:
+def get_setting(db: Session, key: str, default: Any = None) -> Any:
     row = db.get(AppSetting, key)
-    if not row:
-        return dict(default or {})
-    merged = dict(default or {})
-    merged.update(dict(row.value or {}))
-    return merged
+    if row is None or row.value is None:
+        return copy.deepcopy(default)
+    return copy.deepcopy(row.value)
 
 
-def set_setting(db: Session, key: str, value: dict[str, Any]) -> None:
+def set_setting(db: Session, key: str, value: Any) -> None:
     row = db.get(AppSetting, key)
     if row is None:
-        row = AppSetting(key=key, value=value)
-        db.add(row)
+        db.add(AppSetting(key=key, value=value))
     else:
         row.value = value
     db.commit()
 
 
-def get_store_api(db: Session) -> dict[str, Any]:
-    return get_setting(db, "store_api", DEFAULT_STORE_API)
+def get_website(db: Session) -> dict:
+    value = get_setting(db, "website", {}) or {}
+    return {**DEFAULT_WEBSITE, **{k: v for k, v in value.items() if v}}
 
 
-def get_schedule(db: Session) -> dict[str, Any]:
-    return get_setting(db, "schedule", DEFAULT_SCHEDULE)
+def get_shops(db: Session) -> dict:
+    return copy.deepcopy(DEFAULT_SHOPS)
 
 
-def get_email(db: Session) -> dict[str, Any]:
-    return get_setting(db, "email", DEFAULT_EMAIL)
+def get_pages(db: Session) -> dict[str, dict[str, str]]:
+    """shop -> {website category id (str) -> shop category page URL}."""
+    value = get_setting(db, "shop_pages", None)
+    if not value:
+        return copy.deepcopy(_DEFAULT_PAGES)
+    return value
 
 
-def get_price_rule(db: Session) -> dict[str, Any]:
-    return get_setting(db, "price_rule", DEFAULT_PRICE_RULE)
+def get_categories(db: Session) -> list[dict]:
+    """Website categories as last read from the website (id, parent_id, name)."""
+    return (get_setting(db, "website_categories", {}) or {}).get("items", [])
 
 
-def seed_defaults(db: Session) -> None:
-    """Ensure four role-aware sources and default settings exist."""
-    for key, default in (
-        ("store_api", DEFAULT_STORE_API),
-        ("schedule", DEFAULT_SCHEDULE),
-        ("email", DEFAULT_EMAIL),
-        ("price_rule", DEFAULT_PRICE_RULE),
-    ):
-        existing = db.get(AppSetting, key)
-        if existing is None:
-            db.add(AppSetting(key=key, value=dict(default)))
-        elif key == "store_api":
-            # Merge new stock/content keys without wiping user values
-            merged = dict(default)
-            merged.update(dict(existing.value or {}))
-            existing.value = merged
-
-    for spec in DEFAULT_SOURCES:
-        existing = db.query(Source).filter_by(slot=spec["slot"]).one_or_none()
-        if existing is None:
-            db.add(
-                Source(
-                    slot=spec["slot"],
-                    name=spec["name"],
-                    role=spec["role"],
-                    enabled=False,
-                    currency="BDT",
-                    number_format=spec.get("number_format", "en"),
-                )
-            )
-        else:
-            if not existing.role:
-                existing.role = spec["role"]
-            # Upgrade legacy Source A/B names only when still default placeholders
-            if existing.name in ("Source A", "Source B", ""):
-                existing.name = spec["name"]
-                existing.role = spec["role"]
-    db.commit()
+def save_categories(db: Session, items: list[dict]) -> None:
+    keep = [
+        {
+            "id": int(c["id"]),
+            "parent_id": int(c["parent_id"]) if c.get("parent_id") else None,
+            "name": str(c.get("name") or ""),
+            "display_order": int(c.get("display_order") or 0),
+        }
+        for c in items
+        if c.get("id")
+    ]
+    set_setting(
+        db,
+        "website_categories",
+        {"items": keep, "read_at": datetime.now(timezone.utc).isoformat()},
+    )

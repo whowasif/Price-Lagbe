@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Price Lagbe</h1>
+    <p class="lead">Read StarTech, review what's different, and approve what goes onto <strong>{{ website.base_url | replace('https://', '') }}</strong>. Nothing changes on your website until you approve it.</p>
+  </div>
+</div>
+
+{% if not has_token %}
+<div class="callout callout-bad">
+  <div><strong>The website access key is missing.</strong> Add it in <a href="/setup?tab=website">Setup → Website</a> (the same value as <code>PRICE_LAGBE_API_KEY</code> on the website server).</div>
+</div>
+{% endif %}
+
+<div class="action-cards">
+  {% for kind, icon in [('prices', '৳'), ('new', '+'), ('fix', '✎')] %}
+  <a class="action-card" href="/start/{{ kind }}">
+    <span class="action-icon">{{ icon }}</span>
+    <span class="action-title">{{ KINDS[kind].title }}</span>
+    <span class="action-lead">{{ KINDS[kind].lead }}</span>
+    <span class="btn btn-primary">Start</span>
+  </a>
+  {% endfor %}
+</div>
+
+<div class="howto">
+  <h2>How it works</h2>
+  <ol>
+    <li><strong>Choose</strong> what to do, the categories (Desktop, Laptop, …) and the shop.</li>
+    <li><strong>Run.</strong> Price Lagbe reads StarTech and compares it with your website. Nothing is written.</li>
+    <li><strong>Review</strong> the short summary and the list, page by page.</li>
+    <li><strong>Approve</strong> the rows you want. Only those are written to your website.</li>
+  </ol>
+  <p class="hint">Matching is strict: same brand and every model number the same (RTX 5060 ≠ RTX 5050, 27" ≠ 23.8"). When names differ in other words, the row goes to “Please check” for you to decide. Once you approve a match it is remembered, so it never has to be guessed again.</p>
+</div>
+
+<div class="section">
+  <div class="section-head">
+    <h2>Recent runs</h2>
+    <a class="small" href="/history">All runs →</a>
+  </div>
+  {% if recent %}
+  {% with runs=recent %}{% include "_runs.html" %}{% endwith %}
+  {% else %}
+  <p class="muted">No runs yet. Start with <a href="/start/prices">Update prices</a>.</p>
+  {% endif %}
+</div>
+{% endblock %}

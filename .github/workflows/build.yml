@@ -1,0 +1,70 @@
+# Builds Price Lagbe for Windows and Linux on GitHub's machines.
+# Run it from the Actions tab ("Run workflow"), or push a tag like v2.0.0.
+# The files appear under the run's "Artifacts" (and on the Release for tags).
+name: Build Price Lagbe
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install -r requirements.txt -r requirements-build.txt
+      - name: Test
+        run: python -m pytest -q
+      - name: Build program
+        run: python -m PyInstaller --noconfirm pricelagbe.spec
+      - name: Build installer and zip
+        shell: pwsh
+        run: |
+          $v = python -c "import app; print(app.__version__)"
+          New-Item -ItemType Directory -Force release | Out-Null
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" packaging\windows\pricelagbe.iss
+          Compress-Archive -Path dist\PriceLagbe -DestinationPath "release\PriceLagbe-$v-windows-portable.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: release/*
+
+  linux:
+    # Ubuntu 22.04 so the program also runs on older Linux (glibc 2.35+).
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          sudo apt-get update && sudo apt-get install -y python3-tk
+          python -m pip install -r requirements.txt -r requirements-build.txt
+      - name: Test
+        run: python -m pytest -q
+      - name: Build
+        run: PYTHON=python bash packaging/build_linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: release/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: out/**/*

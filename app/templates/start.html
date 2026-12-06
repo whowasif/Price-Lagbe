@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}{{ KINDS[kind].title }} — Price Lagbe{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ KINDS[kind].title }}</h1>
+    <p class="lead">{{ KINDS[kind].lead }}</p>
+  </div>
+</div>
+
+{% if error %}<div class="callout callout-bad">{{ error }} <a href="/setup?tab=website">Check Setup</a>.</div>{% endif %}
+
+<form method="post" action="/start/{{ kind }}" class="start-form" id="start-form">
+  <section class="panel">
+    <h2><span class="step">1</span> Source</h2>
+    <div class="shop-pick">
+      <label class="check-card">
+        <input type="checkbox" name="shop" value="startech" checked>
+        <span><strong>StarTech</strong><span class="hint">startech.com.bd</span></span>
+      </label>
+      <label class="check-card disabled" title="{{ shops.ryans.note }}">
+        <input type="checkbox" name="shop" value="ryans" disabled>
+        <span><strong>Ryans</strong><span class="hint">{{ shops.ryans.note }}</span></span>
+      </label>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="section-head">
+      <h2><span class="step">2</span> Categories</h2>
+      <span class="small"><span id="picked-count">0</span> selected · <button type="button" class="linkish" id="clear-all">clear</button></span>
+    </div>
+    {% if kind == 'prices' %}<p class="hint">Your website's products in these categories are compared with StarTech's same category pages.</p>
+    {% elif kind == 'new' %}<p class="hint">StarTech's products in these categories are checked against <em>all</em> your website products, so nothing already on your website is added again.</p>
+    {% else %}<p class="hint">For each of your products in these categories, StarTech's full specs and photos are read so you can compare before updating. This takes about 1 second per product.</p>{% endif %}
+
+    {% if not tree %}
+      <p class="muted">No categories yet. <a href="/setup?tab=categories">Read them from your website</a>.</p>
+    {% endif %}
+    <div class="cat-tree">
+      {% for p in tree %}
+      <div class="cat-group">
+        <label class="cat-parent {{ 'no-page' if not p.page }}">
+          <input type="checkbox" class="parent-box" data-group="{{ p.id }}" name="category" value="{{ p.id }}" {% if not p.page %}disabled{% endif %}>
+          <strong>{{ p.name }}</strong>
+          {% if p.children %}<span class="hint">· {{ p.children|length }} sub-categories</span>{% endif %}
+          {% if not p.page %}<span class="hint">(no StarTech page)</span>{% endif %}
+        </label>
+        {% if p.children %}
+        <div class="cat-children">
+          {% for c in p.children %}
+          <label class="{{ 'no-page' if not c.page }}" {% if not c.page %}title="No StarTech page set for this category (Setup → Categories)"{% endif %}>
+            <input type="checkbox" class="child-box" data-group="{{ p.id }}" name="category" value="{{ c.id }}" {% if not c.page %}disabled{% endif %}>
+            {{ c.name }}
+          </label>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <p class="hint">Ticking a main category (e.g. Desktop) ticks all its sub-categories, so each product lands in the right sub-category. Greyed-out categories have no StarTech page — add one in <a href="/setup?tab=categories">Setup</a>.</p>
+  </section>
+
+  <div class="save-bar">
+    <span class="muted small">Nothing is written to your website in this step.</span>
+    <button class="btn btn-primary" type="submit" {% if active_job %}disabled title="Another run is working"{% endif %}>Run</button>
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+  (function () {
+    var form = document.getElementById('start-form');
+    var count = document.getElementById('picked-count');
+    function update() {
+      count.textContent = form.querySelectorAll('input[name=category]:checked').length;
+    }
+    form.querySelectorAll('.parent-box').forEach(function (box) {
+      box.addEventListener('change', function () {
+        // A main category means the whole section: tick or untick all its sub-categories too.
+        form.querySelectorAll('.child-box[data-group="' + box.dataset.group + '"]').forEach(function (c) {
+          if (!c.disabled) c.checked = box.checked;
+        });
+        update();
+      });
+    });
+    form.querySelectorAll('.child-box').forEach(function (box) {
+      box.addEventListener('change', function () {
+        var parent = form.querySelector('.parent-box[data-group="' + box.dataset.group + '"]');
+        if (parent && !box.checked) parent.checked = false;
+        update();
+      });
+    });
+    document.getElementById('clear-all').addEventListener('click', function () {
+      form.querySelectorAll('input[name=category]').forEach(function (b) { b.checked = false; });
+      update();
+    });
+    update();
+  })();
+</script>
+{% endblock %}

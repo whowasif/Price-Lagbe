@@ -1,3 +1,5 @@
+> **Superseded.** This roadmap describes Price Lagbe v9 (weekly automatic sync). Version 2 (approve-before-write) is described in README.md. The old code is in `backups/2026-12-05_price-lagbe-before-v2.tgz`.
+
 # ROAD — Price Lagbe development history & handoff
 
 This file is the full project memory. When you move this folder next to (or inside) your company website repo, start here. It explains the goal, every major decision, what was built, how it works, what is still empty for you to fill, and how to connect it to your live store.
@@ -183,14 +185,17 @@ Price Lagbe/
 | `app_settings` | store_api, schedule, email, price_rule as JSON |
 
 ### Admin screens
-- **Dashboard** — last run stats; Run now / Load demo and run / Push pending  
-- **Sources** — four sources, roles, selectors, categories  
-- **Catalog** — products, pause, CSV import/export  
-- **Activity** — price + new-product rows  
-- **Review** — uncertain identity only  
-- **Runs** — history  
-- **Latest report** — HTML report (= email body)  
-- **Settings** — store API (including stock/content), schedule, email, price rule; Test connection  
+Reorganised 2026-12-02 into five tabs with plain-language labels (`app/ui.py` holds every status label):
+
+- **Live/Safe mode bar** (every page) — shows whether syncs may write to the website (`store_api.enabled`), with a one-click switch.
+- **Home** (`/`) — next automatic sync, last sync, clickable result cards, waiting changes, cleanup for syncs that stopped before finishing. **Run sync now** runs in the background and asks for confirmation in live mode.
+- **Changes** (`/changes`) — replaces Activity, Runs and Latest report. Sync list on the left; filter chips (Important / Updated / Ready, not sent / Waiting for a price / Problems / Not found); search; paging. "Email version" = old report page (`/runs/{id}/report`).
+- **Products** (`/products`) — replaces Catalog and Review. Search, category and status filters, shop prices from the last sync, Pause; **Needs your decision** tab = uncertain identity reviews. CSV import/export in the CSV menu.
+- **Shops** (`/shops`) — replaces Sources. On/off switch per shop, category table with the MIS category each maps to, duplicate and Star PC warnings, one-click duplicate removal. Selectors are under "Reading settings → Page structure".
+- **Setup** (`/setup`) — replaces Settings. Tabs: Live mode, Schedule, Price rules (in taka), Email report, Category matching, Website connection (Test connection), Tools (send waiting changes, CSV, demo).
+- **Demo** is in Setup → Tools and needs the word ERASE: it deletes the whole catalog and replaces the shop settings.
+
+Old URLs (`/activity`, `/runs`, `/report`, `/catalog`, `/review`, `/sources`, `/settings`) redirect to the new pages.
 
 ### Store API (shipped disabled)
 Configured in Settings / `app_settings.store_api`:
@@ -339,11 +344,82 @@ YourCompany/
 | MPN + config matching | Done |
 | Discovery hold without peer price | Done |
 | Identity review UI | Done |
-| Store price/stock/content templates | Done (disabled by default) |
-| Demo + pytest (22) | Done |
-| Real StarTech/Ryans/Global/Smart selectors | **Not filled** — you paste in Sources |
-| Real store API credentials | **Not filled** — Settings + `.env` |
-| Live production scrape schedule | Ready once sources + API filled |
+| Store price/stock/content templates | Wired to MIS `/api/store/*` |
+| Demo + pytest | Done |
+| StarTech selectors + starter categories | Filled in `app/live_sources.py` (StarTech enabled; Ryans/Global/Smart presets exist, sources still off) |
+| Store API | Live `https://missolution.com.bd`, token in `.env` `STORE_API_TOKEN`. Writes are toggled per run — do not leave Enabled on by accident |
+| Laptop / component / accessories / monitor / UPS / router creates | Done earlier (~mass create). Specs + local images on create path |
+| **Desktop tree sync** | **Not finished.** See §15 |
+
+---
+
+## 15. Resume here — Desktop update (stopped mid-run, 2026-12-01)
+
+Asked: update **everything under MIS Desktop**, including all Desktop subcategories (prices on existing products, create missing StarTech products, specs, images hosted on MIS).
+
+**Do not scrape or create Star PC.** That category is StarTech-only (`https://www.startech.com.bd/desktops/star-pc`). MIS has no Star PC leaf. It was briefly added to the scrape list and then removed. Do not alias it onto Desktop Offer or any other MIS category.
+
+### MIS Desktop tree (live)
+
+Parent: Desktop id **1**. Subs that exist on the site:
+
+| Sub | id | In scrape list |
+|-----|----|----------------|
+| Desktop Offer | 16 | yes — `https://www.startech.com.bd/special-pc` |
+| Gaming PC | 18 | yes — `/desktops/gaming-pc` |
+| Brand PC | 19 | yes — `/desktops/brand-pc` |
+| All-in-One PC | 20 | yes — `/desktops/all-in-one-pc` |
+| AI PC | 21 | yes — `/ai-pc` |
+| Portable Mini PC | 22 | yes — `/desktops/portable-mini-pc` |
+| Apple Mac Mini | 23 | yes — `/apple-mac-mini` |
+| Apple iMac | 24 | yes — `/apple-imac` |
+| Apple Mac Studio | 25 | yes — `/apple-mac-studio` |
+| Apple Mac Pro | 26 | yes — `/apple-mac-pro` |
+| MIS Custom Desktop | 140 | no — ours, not a StarTech category |
+| Star PC | — | **no** |
+
+Before this run the live catalog already had about **101** products on that tree (mostly Brand PC, Gaming PC, All-in-One, Portable Mini PC). Several StarTech pages are multi-page (~20 cards per page, page numbers up to 3). A Desktop run needs `page_limit` of at least **5**.
+
+### What is already in code
+
+`app/live_sources.py` → `STARTECH_CATEGORIES` includes the 10 Desktop leaves above and does **not** include Star PC. The previous non-desktop starter categories (laptop, components, accessories, UPS, router, monitor) are still in that list.
+
+`scripts/run_desktop_sync.py` is the scoped runner:
+
+1. Temporarily replace StarTech source categories with only those 10 Desktop leaves.
+2. Set `page_limit = 5` and Store API **Enabled**.
+3. Call `run_sync`.
+4. Restore the full `STARTECH_CATEGORIES` list, the previous `page_limit`, and the previous store Enabled flag.
+
+It must be started with `PYTHONPATH=.` from the Price Lagbe folder.
+
+### What did not finish
+
+The script was started (`PYTHONPATH=. .venv/bin/python scripts/run_desktop_sync.py`, log `/tmp/pl_desktop_sync.log`). The log only reached:
+
+```text
+Desktop-only ready: ['Desktop Offer', 'Gaming PC', 'Brand PC', 'All-in-One PC', 'AI PC', 'Portable Mini PC', 'Apple Mac Mini', 'Apple iMac', 'Apple Mac Studio', 'Apple Mac Pro'] store=on page_limit=5
+```
+
+There is no `RUN DONE` and no `restored cats=` line. The session stopped on token limit before the scrape finished. **Restore runs only after `run_sync` returns**, so the SQLite DB may still be in the temporary state:
+
+- StarTech `source_categories` = those 10 Desktop URLs only (other starter categories missing until restore)
+- Store API `enabled = true`
+- `page_limit = 5`
+
+Backup of the pre-run category list and store settings: `/tmp/pl_desktop_run_backup.json` (14 categories, store enabled false). If that file is gone, rebuild categories from `STARTECH_CATEGORIES` and set store Enabled back to false unless a write is in progress.
+
+An earlier aborted attempt also left Star PC in the DB for a moment; the current preset and script both exclude it. Confirm `Star PC` is absent from `source_categories` before the next run.
+
+### How to resume
+
+```bash
+cd Price-Lagbe
+# if a previous process is still running, stop it first
+PYTHONPATH=. .venv/bin/python scripts/run_desktop_sync.py
+```
+
+Watch the log for `RUN DONE` counts (`prices_written`, `new_written` / creates, `write_failed`) and the `restored cats=` line. After that, spot-check a few live products in each Desktop sub (price, specs, image on `/uploads/admin/`, no `startech.com.bd` hotlink). Then continue the same pattern category-by-category for the rest of the catalog — Desktop was the first tree requested.
 
 ---
 

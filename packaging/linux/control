@@ -1,0 +1,12 @@
+Package: pricelagbe
+Version: @VERSION@
+Section: utils
+Priority: optional
+Architecture: amd64
+Installed-Size: @SIZE@
+Depends: libc6 (>= 2.35), xdg-utils
+Maintainer: MIS Solution <info@missolution.com.bd>
+Homepage: https://missolution.com.bd
+Description: Price Lagbe - keep your website in line with StarTech
+ Reads StarTech, compares it with missolution.com.bd and writes only the
+ price changes, new products and product details you approve.
