@@ -48,6 +48,7 @@ class MisApi:
     token: str = ""
     client: httpx.Client | None = None
     timeout: float = 60.0
+    sleep: Any = time.sleep
 
     @classmethod
     def from_settings(cls, website: dict[str, Any], client: httpx.Client | None = None) -> "MisApi":
@@ -76,12 +77,25 @@ class MisApi:
             headers["Authorization"] = f"Bearer {self.token}"
         started = time.monotonic()
         what = _describe(kwargs)
-        try:
-            resp = self._http().request(method, self.base_url + path, headers=headers, **kwargs)
-        except Exception as exc:
-            logger.warning("website %s %s%s -> %s: %s (%.0f ms)", method, path, what,
-                           exc.__class__.__name__, exc, (time.monotonic() - started) * 1000)
-            raise
+        for attempt in (1, 2):
+            try:
+                resp = self._http().request(method, self.base_url + path, headers=headers, **kwargs)
+                break
+            except (httpx.RemoteProtocolError, httpx.ConnectError) as exc:
+                # The website dropped the connection or could not be reached: try once more.
+                # Safe for every call: links and updates give the same result twice, and the website
+                # refuses a second copy of a new product.
+                logger.warning("website %s %s%s -> %s: %s (%.0f ms)%s", method, path, what,
+                               exc.__class__.__name__, exc, (time.monotonic() - started) * 1000,
+                               " - trying again in 3 s" if attempt == 1 else "")
+                if attempt == 2:
+                    raise
+                self.sleep(3)
+                started = time.monotonic()
+            except Exception as exc:
+                logger.warning("website %s %s%s -> %s: %s (%.0f ms)", method, path, what,
+                               exc.__class__.__name__, exc, (time.monotonic() - started) * 1000)
+                raise
         ms = (time.monotonic() - started) * 1000
         try:
             data = resp.json()

@@ -11,6 +11,7 @@ import io
 import json
 import os
 import platform
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -91,7 +92,29 @@ def open_folder(path) -> bool:
         elif sys.platform == "darwin":
             subprocess.Popen(["open", str(path)])
         else:
-            subprocess.Popen(["xdg-open", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # A real file manager first (some systems open folders with a search tool by default).
+            for cmd in ("thunar", "nautilus", "nemo", "caja", "dolphin", "pcmanfm-qt", "pcmanfm", "xdg-open"):
+                exe = shutil.which(cmd)
+                if exe:
+                    subprocess.Popen([exe, str(path)], env=system_env(), stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL, start_new_session=True)
+                    return True
+            return False
         return True
     except Exception:  # noqa: BLE001
         return False
+
+
+def system_env() -> dict:
+    """Environment for starting other programs: without the packaged program's own libraries.
+
+    The Linux build sets LD_LIBRARY_PATH to its bundled libraries; a file manager started with it crashes.
+    """
+    env = dict(os.environ)
+    for var in ("LD_LIBRARY_PATH", "LD_PRELOAD"):
+        orig = env.pop(var + "_ORIG", None)
+        if orig is not None:
+            env[var] = orig
+        elif getattr(sys, "frozen", False):
+            env.pop(var, None)
+    return env

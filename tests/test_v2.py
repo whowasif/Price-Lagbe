@@ -638,3 +638,49 @@ def test_dhaka_time_zone_available():
     from zoneinfo import ZoneInfo
 
     assert ZoneInfo("Asia/Dhaka").key == "Asia/Dhaka"
+
+
+def test_dropped_connection_is_tried_again():
+    import httpx
+
+    from app.mis_api import MisApi
+
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        if len(calls) == 1:
+            raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+        return httpx.Response(200, json={"success": True, "id": 350, "linked": True})
+
+    api = MisApi("http://site", "k", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    api.sleep = lambda s: None
+    assert api.link(350, "startech", "51615", "https://x")["linked"] is True
+    assert len(calls) == 2
+
+
+def test_dropped_connection_twice_fails():
+    import httpx
+
+    from app.mis_api import MisApi
+
+    def handler(request):
+        raise httpx.RemoteProtocolError("gone")
+
+    api = MisApi("http://site", "k", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    api.sleep = lambda s: None
+    with pytest.raises(httpx.RemoteProtocolError):
+        api.products()
+
+
+def test_file_manager_gets_system_libraries(monkeypatch):
+    import sys
+
+    from app.support import system_env
+
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/opt/pricelagbe/_internal")
+    monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", "/usr/local/lib")
+    assert system_env()["LD_LIBRARY_PATH"] == "/usr/local/lib"
+    monkeypatch.delenv("LD_LIBRARY_PATH_ORIG")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert "LD_LIBRARY_PATH" not in system_env()
