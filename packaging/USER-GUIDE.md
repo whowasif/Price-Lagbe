@@ -16,8 +16,8 @@ Price Lagbe reads StarTech and keeps **missolution.com.bd** in line with it.
 
 ## 2. First start
 
-When Price Lagbe opens you see a small window (**Price Lagbe is running**) and the app opens in your web browser.
-Keep the small window open while you work — closing it stops Price Lagbe.
+When you start Price Lagbe, its small window opens (**Price Lagbe is running**). Click **Open Price Lagbe** to open it in your web browser.
+Keep the small window open while you work — closing it stops Price Lagbe. When a run finishes you get a notification; click it to open the run.
 
 Go to **Setup → Website**:
 1. Website address: `https://missolution.com.bd`

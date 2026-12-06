@@ -83,7 +83,21 @@ class Server:
         self.thread.join(timeout=10)
 
 
-def _control_window(server: Server, log) -> None:
+def _start_server(port: int, state: dict, log) -> None:
+    """Start the local server in the background; the window watches `state`."""
+    try:
+        server = Server(port)
+        state["server"] = server
+        state["ok"] = server.start()
+        if not state["ok"]:
+            log.error("the local server did not start")
+    except Exception:  # noqa: BLE001
+        log.exception("the local server did not start")
+        state["ok"] = False
+
+
+def _control_window(port: int, log) -> None:
+    """The Price Lagbe window. It opens first; the browser only opens when you click Open Price Lagbe."""
     import tkinter as tk
     from tkinter import filedialog, messagebox
 
@@ -103,13 +117,20 @@ def _control_window(server: Server, log) -> None:
     except Exception:  # noqa: BLE001
         pass
 
+    url = f"http://127.0.0.1:{port}/"
+    state: dict = {"ok": None, "server": None}
+    threading.Thread(target=_start_server, args=(port, state, log), daemon=True, name="server-start").start()
+
     frame = tk.Frame(root, padx=18, pady=14)
     frame.pack()
-    tk.Label(frame, text="Price Lagbe is running", font=("TkDefaultFont", 12, "bold")).pack(anchor="w")
-    tk.Label(frame, text=f"Version {__version__} · {server.url}", fg="#5f6c7b").pack(anchor="w", pady=(0, 10))
+    title = tk.Label(frame, text="Starting Price Lagbe…", font=("TkDefaultFont", 12, "bold"))
+    title.pack(anchor="w")
+    sub = tk.Label(frame, text=f"Version {__version__}", fg="#5f6c7b")
+    sub.pack(anchor="w", pady=(0, 10))
 
     def open_app():
-        webbrowser.open(server.url)
+        if state["ok"]:
+            webbrowser.open(url)
 
     def open_logs():
         if not open_folder(LOG_DIR):
@@ -141,13 +162,34 @@ def _control_window(server: Server, log) -> None:
 
     row = tk.Frame(frame)
     row.pack(fill="x")
-    tk.Button(row, text="Open Price Lagbe", command=open_app, width=18, bg="#0b6e4f", fg="white").pack(side="left", padx=(0, 6))
+    open_btn = tk.Button(row, text="Open Price Lagbe", command=open_app, width=18, bg="#0b6e4f", fg="white",
+                         activebackground="#0f7a4f", activeforeground="white", state="disabled")
+    open_btn.pack(side="left", padx=(0, 6))
     tk.Button(row, text="Open log folder", command=open_logs, width=16).pack(side="left", padx=(0, 6))
     tk.Button(row, text="Save support file", command=save_support, width=16).pack(side="left")
     tk.Label(frame, text="Closing this window stops Price Lagbe.", fg="#5f6c7b").pack(anchor="w", pady=(10, 0))
     tk.Button(frame, text="Quit", command=quit_app, width=10).pack(anchor="e", pady=(6, 0))
     root.protocol("WM_DELETE_WINDOW", quit_app)
+
+    def watch():
+        if state["ok"] is None:
+            root.after(150, watch)
+            return
+        if state["ok"]:
+            title.config(text="Price Lagbe is running")
+            sub.config(text=f"Version {__version__} · {url}")
+            open_btn.config(state="normal")
+            open_btn.focus_set()
+            root.bind("<Return>", lambda _e: open_app())
+        else:
+            title.config(text="Price Lagbe could not start", fg="#b42318")
+            sub.config(text="Use Save support file and send it for help.")
+
+    root.after(150, watch)
     root.mainloop()
+    server = state.get("server")
+    if server is not None:
+        server.stop()
 
 
 def main() -> int:
@@ -163,39 +205,32 @@ def main() -> int:
         return 0
 
     port = PREFERRED_PORT if _port_free(PREFERRED_PORT) else _free_port()
-    from app import __version__
+    from app import __version__, notify
 
     log.info("desktop start: version %s, port %s, frozen=%s", __version__, port, getattr(sys, "frozen", False))
-    from app import notify
-
     notify.BASE_URL = f"http://127.0.0.1:{port}"
+
+    if not os.environ.get("PRICE_LAGBE_HEADLESS"):
+        try:
+            _control_window(port, log)
+            log.info("desktop stop")
+            return 0
+        except Exception as exc:  # noqa: BLE001  (no screen available)
+            log.info("no control window (%s); running without it", exc)
+
     server = Server(port)
     if not server.start():
         log.error("the local server did not start")
-        try:
-            import tkinter as tk
-            from tkinter import messagebox
-
-            tk.Tk().withdraw()
-            messagebox.showerror("Price Lagbe", "Price Lagbe could not start. See the log folder for details.")
-        except Exception:  # noqa: BLE001
-            print("Price Lagbe could not start. See the log for details.")
+        print("Price Lagbe could not start. See the log for details.")
         return 1
-
-    if not os.environ.get("PRICE_LAGBE_NO_BROWSER"):
-        webbrowser.open(server.url)
+    if not os.environ.get("PRICE_LAGBE_NO_BROWSER") and not os.environ.get("PRICE_LAGBE_HEADLESS"):
+        webbrowser.open(server.url)  # no window could be shown: open the app directly
+    print(f"Price Lagbe is running at {server.url} — press Ctrl+C to stop.")
     try:
-        if os.environ.get("PRICE_LAGBE_HEADLESS"):
-            raise RuntimeError("headless")
-        _control_window(server, log)
-    except Exception as exc:  # noqa: BLE001  (no screen available, e.g. a server)
-        log.info("no control window (%s); running until stopped with Ctrl+C", exc)
-        print(f"Price Lagbe is running at {server.url} — press Ctrl+C to stop.")
-        try:
-            while server.thread.is_alive():
-                time.sleep(0.5)
-        except KeyboardInterrupt:
-            pass
+        while server.thread.is_alive():
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        pass
     log.info("desktop stop")
     server.stop()
     return 0
