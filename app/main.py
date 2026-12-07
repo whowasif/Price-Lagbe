@@ -367,8 +367,6 @@ def job_page(
 def _approvable(db: Session, job: Job, group: str):
     """Rows in a list that "Approve all" would write."""
     q = db.query(JobItem).filter(JobItem.job_id == job.id, JobItem.group == group, JobItem.result != R_DONE)
-    if job.kind == KIND_NEW and group == G_NEW:
-        q = q.filter(JobItem.shop_price.isnot(None))
     return q
 
 

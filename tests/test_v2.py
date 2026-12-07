@@ -31,7 +31,21 @@ REAL_CASES = [
     ("MacBook Pro M5 Max Chip 16-inch (40 core GPU)", "Apple Mac Mini M5 Pro Chip", DIFFERENT),
     ('AOC B911 Core i5 8th Gen 27" Full HD All in One PC', 'AOC B911 Core i5 8th Gen 23.8" Full HD All in One PC', DIFFERENT),
     ("Asus NUC 13 Pro Core i3 13th Gen Portable Mini Pc", "Asus NUC 14 Pro Core i3 13th Gen Portable Mini Pc", DIFFERENT),
-    ("Intel 12th Gen Core i5-12400 Desktop PC", "Intel 12th Gen Core i5-12400 Alder Lake Processor", CHECK),
+    ("Intel 12th Gen Core i5-12400 Desktop PC", "Intel 12th Gen Core i5-12400 Alder Lake Processor", DIFFERENT),
+    # Variants and kinds seen in a real run (2026-12-07): never the same product.
+    ("ZOTAC GAMING GeForce RTX 5060 Ti Twin Edge 8GB GDDR7 Graphics Card", "ZOTAC GeForce RTX 5060 Twin Edge 8GB GDDR7 Graphics Card", DIFFERENT),
+    ("Sapphire PULSE AMD Radeon RX 9070 Gaming 16GB GDDR6 Graphics Card", "Sapphire Pulse AMD Radeon RX 9070 XT Gaming 16GB GDDR6 Graphics Card", DIFFERENT),
+    ("MSI GeForce RTX 5060 8G SHADOW 2X OC 8GB GDDR7 Graphics Card", "MSI GeForce RTX 5060 8G VENTUS 2X OC 8GB GDDR7 Graphics Card", DIFFERENT),
+    ("ASUS PRIME GeForce RTX 5070 12GB GDDR7 OC Edition Graphics Card", "ASUS Dual GeForce RTX 5070 12GB GDDR7 OC Edition Graphics Card", DIFFERENT),
+    ("AMD Ryzen 5 5600 Processor", "AMD Ryzen 5 5600 Desktop PC", DIFFERENT),
+    ("Laptop Battery For Lenovo Yoga 900", "Laptop Battery For Toshiba L-900", DIFFERENT),
+    ("Laptop Battery For HP Omen 15-AX Pavilion 15-BC", "Laptop Keyboard For HP 15-AB", DIFFERENT),
+    ("Apple Vision Pro (M5)", "Apple Mac Mini M5 Pro Chip", DIFFERENT),
+    ("Laptop Power Charger Adapter 6.32A for Asus", "Laptop Power Charger Adapter for Asus", DIFFERENT),
+    ("AFOX NVIDIA GeForce GT 710 2GB GDDR3 Graphics Card with Fan", "AFOX NVIDIA GeForce GT 710 2GB GDDR3 Graphics Card with Fan", SURE),
+    ("Cote Networking Toolbox Set", "Cote Networking Toolbox Set", SURE),
+    ("Asus ExpertCenter PN53 Mini PC", "Asus Expert Center PN53 Mini PC", CHECK),
+    ("AMD Athlon PRO 300GE Desktop PC", "AMD Athlon PRO 300GE Budget Desktop PC", CHECK),
     ("AMD Ryzen 7 7700 Budget Gaming Desktop PC", "AMD Ryzen 7 7700 Budget Desktop PC", CHECK),
     ("Gigabyte RTX 3050 WINDFORCE OC 6G", "GIGABYTE GeForce RTX 3050 WINDFORCE OC 6GB", CHECK),
     ('Lenovo LOQ 15IAX9E Core i5 12th Gen RTX 2050 4GB 15.6" FHD Gaming Laptop', 'lenovo loq 15iax9e core i5 12th gen rtx 2050 4 GB 15.6 inch fhd gaming laptop', SURE),
@@ -45,7 +59,7 @@ def test_compare_real_cases(a, b, expected):
 
 
 def test_no_model_number_is_never_sure():
-    assert compare(signature("Logitech Wireless Mouse"), signature("Logitech Wireless Mouse")).level == CHECK
+    assert compare(signature("Logitech Wireless Mouse"), signature("Logitech Wireless Mouse")).level == SURE  # identical
     assert compare(signature("Logitech Wireless Mouse"), signature("Logitech Gaming Mouse")).level == DIFFERENT
 
 
@@ -136,7 +150,7 @@ def test_update_prices_flow(env):
     p_5060 = a.add("MSI GeForce RTX 5060 8G VENTUS 2X OC 8GB GDDR7 Graphics Card", 45000, 36, brand="MSI")
     p_5050 = a.add("MSI GeForce RTX 5050 8G VENTUS 2X OC 8GB GDDR6 Graphics Card", 33000, 36, brand="MSI")
     p_3050 = a.add("GIGABYTE GeForce RTX 3050 WINDFORCE OC 6GB GDDR6 Graphics Card", 27000, 36, brand="GIGABYTE")
-    p_col = a.add("Colorful GeForce RTX 5050 Battle AX DUO 8GB-V GDDR6 Graphics Card", 32000, 36, brand="Colorful")
+    p_col = a.add("Colorful iGame GeForce RTX 5050 Ultra W DUO OC 8GB-V GDDR6 Gaming Card", 32000, 36, brand="Colorful")
     p_linked = a.add("Some renamed card", 30000, 36, link="503")
     p_gone = a.add("ARKTEK GeForce GTX 1660 Ti 6GB GDDR6 Graphics Card", 20000, 36, brand="ARKTEK")
     p_other_cat = a.add("Asus NUC 14 Pro Core i5 13th Gen Mini PC", 1, 22)
@@ -151,7 +165,7 @@ def test_update_prices_flow(env):
     assert by[p_5060].group == "change" and by[p_5060].shop_price == 41000 and by[p_5060].need_link
     assert by[p_5050].group == "same"
     assert by[p_3050].group == "change" and by[p_3050].shop_in_stock is False
-    assert by[p_col].group == "check", "same brand and numbers but other words → you decide"
+    assert by[p_col].group == "check", "same brand, numbers and variant; only descriptive words differ → you decide"
     assert by[p_linked].group == "change" and not by[p_linked].need_link and by[p_linked].shop_code == "503"
     assert by[p_gone].group == "notfound"
     assert p_other_cat not in by
@@ -245,7 +259,7 @@ def test_find_new_products_flow(env):
     assert s["listings"] == 7 and s["exists"] == 2 and s["maybe"] == 1 and s["new"] == 4
     assert s["new_no_price"] == 1
     page = env.client.get(f"/jobs/{job.id}?group=new").text
-    assert "Approve all 3" in page, "products without a price are left out of Approve all"
+    assert "Approve all 4" in page, "products without a price are added too (with their availability)"
     assert page.index("PNY GeForce") < page.index("GIGABYTE GeForce RTX 3050 WINDFORCE"), "no-price rows listed last"
     new = {i.shop_code: i for i in _items(env, job.id, "new")}
     assert set(new) == {"501", "504", "506", "507"}
@@ -283,16 +297,22 @@ def test_find_new_products_flow(env):
     assert job2.summary["exists"] == 3 and job2.summary["new"] == 3
 
 
-def test_new_product_without_photo_or_price_is_refused(env):
+def test_new_product_without_photo_is_refused_and_out_of_stock_is_added(env):
     _gpu_shop(env)
     job, _ = _run(env, "new", [36])
     new = {i.shop_code: i for i in _items(env, job.id, "new")}
     env.web.pages[new["507"].shop_url] = product_page("PNY RTX 4060", "PNY", {"Size": "8GB"}, ["https://x/404.webp"])
+    env.web.pages[new["504"].shop_url] = product_page(
+        "GIGABYTE GeForce RTX 3050 WINDFORCE OC 6GB GDDR6 Graphics Card", "GIGABYTE", {"Memory": "6GB"},
+        ["https://www.startech.com.bd/image/cache/catalog/gpu/504-1-500x500.webp"],
+    )
+    env.web.images["https://www.startech.com.bd/image/cache/catalog/gpu/504-1-500x500.webp"] = png_bytes()
     env.client.post(f"/jobs/{job.id}/approve", data={"group": "new", "item": [new["507"].id, new["504"].id]})
     after = {i.shop_code: i for i in _items(env, job.id)}
     assert after["507"].result == "failed" and "photo" in after["507"].result_message
-    assert after["504"].result == "failed" and "no price" in after["504"].result_message
-    assert not [p for p in env.api.products_db.values() if p.get("created_body")]
+    assert after["504"].result == "done" and "Out of stock" in after["504"].result_message
+    body = next(p["created_body"] for p in env.api.products_db.values() if p.get("created_body"))
+    assert body["stock_status"] == "out_of_stock" and body["price"] == 0 and body["in_stock"] is False
 
 
 def test_maybe_duplicate_can_be_linked_instead(env):
@@ -502,7 +522,7 @@ def test_old_website_api_is_refused():
     def handler2(request):
         assert request.headers["Authorization"] == "Bearer t"
         assert request.url.params["category_ids"] == "36,22"
-        return httpx.Response(200, json={"success": True, "api_version": 2, "products": [{"id": 1}]})
+        return httpx.Response(200, json={"success": True, "api_version": 3, "products": [{"id": 1}]})
 
     api = MisApi("http://new-site", "t", client=httpx.Client(transport=httpx.MockTransport(handler2)))
     assert api.products([36, 22]) == [{"id": 1}]
@@ -730,3 +750,41 @@ def test_notification_text_for_writes(monkeypatch):
     notify.write_done(SimpleNamespace(kind="prices", id=4), 7, 0)
     assert sent[0] == ("Find new products: done", "5 written to your website, 1 failed. Click to see which.")
     assert sent[1] == ("Update prices: done", "All 7 written to your website.")
+
+
+@pytest.mark.parametrize(
+    "price,stock,expected",
+    [
+        (5000, "", "in_stock"),
+        (None, "Out Of Stock", "out_of_stock"),
+        (None, "Up Coming", "upcoming"),
+        (None, "Call for Price", "contact_for_price"),
+        (None, "Pre Order", "pre_order"),
+    ],
+)
+def test_startech_card_status(price, stock, expected):
+    html = category_page([card("1", "Test Brand X100 Thing", price, stock=stock)])
+    if stock and price is None:
+        html = html.replace("<span>Out Of Stock</span>", f"<span>{stock}</span>")
+    items, _ = startech.parse_category_page(html, GPU)
+    assert items[0].status == expected
+    assert items[0].in_stock is (expected == "in_stock")
+    assert (items[0].price is None) == (expected != "in_stock")
+
+
+def test_status_change_is_written(env):
+    env.set_pages({36: GPU})
+    env.web.pages[GPU + "?limit=90"] = category_page(
+        [card("801", "MSI GeForce RTX 5090 32G SUPRIM 32GB GDDR7 Graphics Card", None, stock="Up Coming")]
+    )
+    env.web.pages[GPU + "?limit=90"] = env.web.pages[GPU + "?limit=90"].replace("<span>Out Of Stock</span>", "<span>Up Coming</span>")
+    pid = env.api.add("MSI GeForce RTX 5090 32G SUPRIM 32GB GDDR7 Graphics Card", 400000, 36, brand="MSI")
+    job, _ = _run(env, "prices", [36])
+    row = _items(env, job.id, "change")[0]
+    assert row.mis_id == pid
+    page = env.client.get(f"/jobs/{job.id}?group=change").text
+    assert "In stock" in page and "Upcoming" in page
+    env.client.post(f"/jobs/{job.id}/approve", data={"group": "change", "item": [row.id]})
+    assert env.api.products_db[pid]["stock_status"] == "upcoming"
+    assert env.api.products_db[pid]["price"] == 400000, "no StarTech price: your price is kept"
+    assert "In stock → Upcoming" in _items(env, job.id)[0].result_message

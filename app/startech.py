@@ -31,6 +31,35 @@ MAX_PAGES = 40
 
 Fetch = Callable[[str], str]
 
+# Availability, as StarTech shows it on its cards and product pages.
+IN_STOCK = "in_stock"
+OUT_OF_STOCK = "out_of_stock"
+UPCOMING = "upcoming"
+PRE_ORDER = "pre_order"
+CONTACT = "contact_for_price"
+STATUSES = (IN_STOCK, OUT_OF_STOCK, UPCOMING, PRE_ORDER, CONTACT)
+STATUS_LABELS = {
+    IN_STOCK: "In stock",
+    OUT_OF_STOCK: "Out of stock",
+    UPCOMING: "Upcoming",
+    PRE_ORDER: "Pre-order",
+    CONTACT: "Contact for price",
+}
+
+
+def status_from_text(text: str, has_price: bool) -> str:
+    t = (text or "").lower()
+    if re.search(r"out\s*of\s*stock|discontinued|stock\s*out", t):
+        return OUT_OF_STOCK
+    if re.search(r"up\s*-?\s*coming|tba|coming\s*soon", t):
+        return UPCOMING
+    if re.search(r"pre\s*-?\s*order|pre\s*-?\s*book", t):
+        return PRE_ORDER
+    if re.search(r"call\s*for\s*price|contact\s*for\s*price|request\s*price", t):
+        return CONTACT
+    return IN_STOCK if has_price else OUT_OF_STOCK
+
+
 _OOS = re.compile(r"out\s*of\s*stock|up\s*coming|discontinued|call\s*for\s*price|tba|pre\s*order", re.I)
 _CODE = re.compile(r"\.add\(\s*'(\d+)'")
 _COMPETITOR = re.compile(r"star\s*tech|startech|ryans|buy\s+from|order\s+online", re.I)
@@ -46,6 +75,7 @@ class Listing:
     regular_price: int | None
     in_stock: bool
     highlights: list[str] = field(default_factory=list)
+    status: str = ""  # one of STATUSES
 
 
 @dataclass
@@ -58,6 +88,7 @@ class Detail:
     price: int | None = None
     regular_price: int | None = None
     in_stock: bool | None = None
+    status: str = ""
     images: list[str] = field(default_factory=list)
     specs: dict[str, str] = field(default_factory=dict)  # label -> value, in page order
 
@@ -125,7 +156,10 @@ def parse_category_page(html: str, page_url: str) -> tuple[list[Listing], str | 
         regular = parse_taka(old_el.get_text()) if old_el else price
         stock_el = card.select_one(".stock-status")
         stock_text = (stock_el.get_text(" ", strip=True) if stock_el else "") + " " + price_text
-        in_stock = price is not None and not _OOS.search(stock_text)
+        status = status_from_text(stock_text, price is not None)
+        if status in (OUT_OF_STOCK, UPCOMING, CONTACT):
+            price = None if status != OUT_OF_STOCK else price  # StarTech shows no real price for these
+        in_stock = status == IN_STOCK
         highlights = [
             li.get_text(" ", strip=True)
             for li in card.select(".short-description li")
@@ -141,6 +175,7 @@ def parse_category_page(html: str, page_url: str) -> tuple[list[Listing], str | 
                 regular_price=regular,
                 in_stock=in_stock,
                 highlights=highlights,
+                status=status,
             )
         )
     next_url = None
@@ -220,6 +255,10 @@ def parse_product_page(html: str, page_url: str = "") -> Detail:
     stock_meta = soup.select_one("meta[property='product:availability']")
     if stock_meta:
         d.in_stock = not _OOS.search(stock_meta.get("content") or "")
+    status_el = soup.select_one(".product-status")
+    if status_el:
+        d.status = status_from_text(status_el.get_text(" ", strip=True), d.price is not None)
+        d.in_stock = d.status == IN_STOCK
 
     for item in soup.select(".product-info-item, .product-info-group td"):
         text = item.get_text(" ", strip=True)

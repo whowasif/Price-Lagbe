@@ -125,8 +125,19 @@ def change_pct(old, new) -> str:
     return f"{'+' if pct > 0 else ''}{pct:.1f}%"
 
 
+def status_label(code: str) -> str:
+    from app.startech import STATUS_LABELS
+
+    return STATUS_LABELS.get(code or "", code or "")
+
+
 def register(env) -> None:
+    from app.jobs import mis_status, shop_status
+
     env.globals.update(
+        shop_status=shop_status,
+        mis_status=mis_status,
+        status_label=status_label,
         KINDS=KINDS,
         GROUPS=GROUPS,
         GROUP_ORDER=GROUP_ORDER,

@@ -58,6 +58,10 @@ Common messages:
 | *Could not reach the website* | No internet, or the website is down. |
 | *The website refused the access key* | The key in Setup is wrong or was changed on the server. |
 | *Store API is too old* | The website needs the Price Lagbe update deployed. |
+
+## Availability
+
+Price Lagbe copies StarTech's availability to your website: **In stock** (with price), **Out of stock**, **Upcoming**, **Pre-order** and **Contact for price** (in stock but no price shown). Products without a price can be added too; your website then shows the status instead of a price, and only in-stock and priced pre-order products can be ordered.
 | *This StarTech product is already linked to website product #N* | You have that product twice; keep #N. |
 | *No photo could be downloaded* | StarTech's photo failed; try again later. |
 

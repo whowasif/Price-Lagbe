@@ -31,6 +31,8 @@ No AI model is used: the rules are exact, and anything uncertain is shown to you
 * New price = StarTech's current (sale) price when the product is in stock.
 * StarTech out of stock → your product is marked out of stock; the price is left alone.
 * `regular_price` is never lowered (so a sale shows as a discount on your site).
+* Availability follows StarTech: in stock, out of stock, upcoming, pre-order or contact for price.
+  Without a StarTech price your price is kept, and the website shows the status instead.
 
 ## Shops
 
@@ -75,7 +77,7 @@ cp .env.example .env      # or enter the access key in Setup → Website
 Open http://127.0.0.1:8741 → **Setup** to check the website address and test the connection.
 **Setup → Categories** lists the StarTech page for each of your website's categories (109 pre-filled).
 
-Price Lagbe needs the website's Store API **version 2** (MIS Frontend branch `price-lagbe-v2`).
+Price Lagbe needs the website's Store API **version 3** (MIS Frontend branch `price-lagbe-v2`).
 Against an older website it refuses to run, because the old API would ignore photos and links.
 
 ## Tests

@@ -49,7 +49,7 @@
   {% elif job.kind == 'new' %}
   <p class="summary-text">StarTech has <strong>{{ s.listings }}</strong> products in these categories.
     <strong>{{ s.exists }}</strong> are already on your website.
-    <strong>{{ s.new }}</strong> are new{% if s.new_no_price %} ({{ s.new_no_price }} of them have no price on StarTech and can't be added){% endif %}.
+    <strong>{{ s.new }}</strong> are new{% if s.new_no_price %} ({{ s.new_no_price }} of them have no price on StarTech; they are added as out of stock, upcoming, pre-order or contact for price){% endif %}.
     {% if s.maybe %}<strong>{{ s.maybe }}</strong> look similar to a product you already have.{% endif %}</p>
   <div class="cards">
     <div class="card card-muted"><div class="card-value">{{ s.listings }}</div><div class="card-label">StarTech products</div></div>
@@ -122,7 +122,7 @@
       <tr class="{{ 'row-done' if r.result == 'done' }} {{ 'row-warn' if r.result == 'failed' }}">
         {% if can_approve %}
         <td class="center">
-          {% if r.result != 'done' and not (job.kind == 'new' and group == 'new' and not r.shop_price) %}
+          {% if r.result != 'done' %}
           <input type="checkbox" class="row-box" name="item" value="{{ r.id }}" aria-label="Select {{ r.shop_name or r.mis_name }}">
           {% endif %}
         </td>
@@ -134,7 +134,7 @@
             {% if r.group == 'check' and r.result != 'done' %}
               <select name="choice_{{ r.id }}" class="choice" aria-label="StarTech product for {{ r.mis_name }}">
                 {% for c in r.data.candidates %}
-                <option value="{{ c.code }}" {% if c.code == r.shop_code %}selected{% endif %}>{{ c.name }} — {{ taka(c.price) }}{% if not c.in_stock %} (out of stock){% endif %}</option>
+                <option value="{{ c.code }}" {% if c.code == r.shop_code %}selected{% endif %}>{{ c.name }} — {% if c.price %}{{ taka(c.price) }}{% endif %} ({{ status_label(c.status or ('in_stock' if c.in_stock else 'out_of_stock')) }})</option>
                 {% endfor %}
               </select>
               <div class="hint">{{ r.note }}</div>
@@ -145,17 +145,18 @@
           </td>
           <td class="num">{{ taka(r.mis_price) }}</td>
           <td class="num">{% if r.shop_code %}{{ taka(r.shop_price) }}{% if r.shop_regular_price and r.shop_price and r.shop_regular_price > r.shop_price %}<div class="hint"><s>{{ taka(r.shop_regular_price) }}</s></div>{% endif %}{% endif %}</td>
-          <td class="num">{% if r.shop_in_stock and r.shop_price and r.shop_price != r.mis_price %}
+          <td class="num">{% if shop_status(r) in ('in_stock', 'pre_order') and r.shop_price and r.shop_price != r.mis_price %}
             <span class="delta {{ 'down' if r.shop_price < r.mis_price else 'up' }}">{{ change_pct(r.mis_price, r.shop_price) }}</span>{% endif %}</td>
           <td class="small">{% if r.shop_code %}
-            {% if r.shop_in_stock != r.mis_in_stock %}{{ 'In stock' if r.mis_in_stock else 'Out' }} → <strong>{{ 'In stock' if r.shop_in_stock else 'Out of stock' }}</strong>
-            {% else %}{{ 'In stock' if r.shop_in_stock else 'Out of stock' }}{% endif %}{% endif %}</td>
+            {% set want, have = shop_status(r), mis_status(r) %}
+            {% if want != have %}{{ status_label(have) }} → <strong>{{ status_label(want) }}</strong>
+            {% else %}{{ status_label(want) }}{% endif %}{% endif %}</td>
 
         {% elif job.kind == 'new' %}
           <td class="thumb-cell">{% if r.shop_image %}<img class="thumb" src="{{ r.shop_image }}" alt="" loading="lazy">{% endif %}</td>
           <td><a href="{{ r.shop_url }}" target="_blank" rel="noopener" class="prod-name">{{ r.shop_name }}</a></td>
-          <td class="num">{{ taka(r.shop_price) }}{% if not r.shop_price %}<div class="hint">no price</div>{% endif %}</td>
-          <td class="small">{{ 'In stock' if r.shop_in_stock else 'Out of stock' }}</td>
+          <td class="num">{% if r.shop_price and shop_status(r) in ('in_stock', 'pre_order') %}{{ taka(r.shop_price) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td class="small"><span class="status status-{{ shop_status(r) }}">{{ status_label(shop_status(r)) }}</span></td>
           <td class="small">
             {% if group == 'new' %}{{ (r.data.highlights or [])[:3] | join(' · ') }}
             {% elif r.mis_id %}<span class="hint">{{ r.note }}</span><br>#{{ r.mis_id }} {{ r.mis_name }}{% endif %}

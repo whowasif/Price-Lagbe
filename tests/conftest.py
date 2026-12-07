@@ -161,6 +161,12 @@ class FakeApi:
         self.products_db[pid]["in_stock"] = in_stock
         return {"id": pid}
 
+    def set_status(self, pid, status):
+        self._check("stock")
+        self.products_db[pid]["stock_status"] = status
+        self.products_db[pid]["in_stock"] = status == "in_stock"
+        return {"id": pid, "stock_status": status}
+
     def link(self, pid, shop, code, url=""):
         self._check("link")
         from app.mis_api import MisApiError
@@ -200,6 +206,7 @@ class FakeApi:
 
             raise MisApiError("At least one product photo is required", 400)
         pid = self.add(body["name"], body["price"], body["category_id"], brand=body.get("brand", ""),
+                       in_stock=body.get("stock_status", "in_stock") == "in_stock",
                        specs=body.get("specs"), photos=["/uploads/admin/pl-x.webp"] * len(body["images"]))
         self.products_db[pid]["created_body"] = body
         self.links[key] = pid

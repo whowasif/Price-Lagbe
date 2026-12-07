@@ -359,3 +359,11 @@ details.advanced[open] > summary { margin-bottom: .8rem; color: var(--ink); }
   background-size: 28px 28px; animation: progress-stripes 1s linear infinite; }
 @keyframes progress-stripes { from { background-position: 0 0; } to { background-position: 28px 0; } }
 .progress-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; margin-top: 8px; font-size: .92em; }
+
+/* ---- availability labels ------------------------------------------------ */
+.status { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .85em; font-weight: 600; white-space: nowrap; }
+.status-in_stock { background: var(--ok-bg); color: var(--ok); }
+.status-out_of_stock { background: #fdecea; color: #b42318; }
+.status-upcoming { background: var(--info-bg); color: var(--info); }
+.status-pre_order { background: #fff4e5; color: #9a5b00; }
+.status-contact_for_price { background: #eef0f3; color: #475467; }

@@ -18,7 +18,7 @@ from typing import Callable
 from sqlalchemy.orm import Session
 
 from app import startech
-from app.identity import CHECK, SURE, find_candidates
+from app.identity import CHECK, SURE, Catalog
 from app import notify
 from app.mis_api import MisApi, MisApiError, friendly_error
 from app.models import (
@@ -183,7 +183,7 @@ def _match_products(products: list[dict], listings: dict[str, startech.Listing])
     """Match each website product to one StarTech listing."""
     linked_codes = {c for p in products if (c := _linked_code(p))}
     free = [l for code, l in listings.items() if code not in linked_codes]
-    free_dicts = [{"id": i, "name": l.name, "brand": ""} for i, l in enumerate(free)]
+    catalog = Catalog([{"id": i, "name": l.name, "brand": ""} for i, l in enumerate(free)])
 
     result: dict[int, Match] = {}
     sure_claims: dict[str, list[int]] = {}
@@ -201,7 +201,7 @@ def _match_products(products: list[dict], listings: dict[str, startech.Listing])
             result[pid] = Match(listings[model], SURE, "StarTech product code saved on the website", True, [])
             sure_claims.setdefault(model, []).append(pid)
             continue
-        cands = find_candidates(p.get("name", ""), p.get("brand", ""), free_dicts)
+        cands = catalog.candidates(p.get("name", ""), p.get("brand", ""))
         sure = [c for c in cands if c.level == SURE]
         if len(sure) == 1:
             listing = free[sure[0].product_id]
@@ -211,6 +211,7 @@ def _match_products(products: list[dict], listings: dict[str, startech.Listing])
             opts = [
                 {"code": free[c.product_id].code, "name": free[c.product_id].name, "note": c.note,
                  "price": free[c.product_id].price, "in_stock": free[c.product_id].in_stock,
+                 "status": free[c.product_id].status,
                  "url": free[c.product_id].url, "image": free[c.product_id].image}
                 for c in cands[:6]
             ]
@@ -232,7 +233,7 @@ def _match_products(products: list[dict], listings: dict[str, startech.Listing])
                     f"Your website has this product more than once ({ids}). Approve the one to keep "
                     "and delete the other in the website admin.", True,
                     [{"code": l.code, "name": l.name, "note": "shared", "price": l.price,
-                      "in_stock": l.in_stock, "url": l.url, "image": l.image}],
+                      "in_stock": l.in_stock, "status": l.status, "url": l.url, "image": l.image}],
                 )
     names = {int(p["id"]): p.get("name", "") for p in products}
     for pid, m in result.items():
@@ -244,6 +245,32 @@ def _match_products(products: list[dict], listings: dict[str, startech.Listing])
     return result
 
 
+def _set_data(item: JobItem, **values) -> None:
+    item.data = {**(item.data or {}), **values}
+
+
+def shop_status(item: JobItem) -> str:
+    """StarTech availability of a row (older runs only stored in stock yes/no)."""
+    st = (item.data or {}).get("shop_status")
+    if st:
+        return st
+    return startech.IN_STOCK if item.shop_in_stock else startech.OUT_OF_STOCK
+
+
+def mis_status(item: JobItem) -> str:
+    st = (item.data or {}).get("mis_status")
+    if st:
+        return st
+    return startech.IN_STOCK if item.mis_in_stock else startech.OUT_OF_STOCK
+
+
+def _website_status(p: dict) -> str:
+    st = str(p.get("stock_status") or "")
+    if st in startech.STATUSES:
+        return st
+    return startech.IN_STOCK if p.get("in_stock") else startech.OUT_OF_STOCK
+
+
 def _listing_fields(item: JobItem, l: startech.Listing) -> None:
     item.shop = SHOP
     item.shop_code = l.code
@@ -253,6 +280,7 @@ def _listing_fields(item: JobItem, l: startech.Listing) -> None:
     item.shop_regular_price = l.regular_price
     item.shop_in_stock = l.in_stock
     item.shop_image = l.image
+    _set_data(item, shop_status=l.status or (startech.IN_STOCK if l.in_stock else startech.OUT_OF_STOCK))
 
 
 def _mis_fields(item: JobItem, p: dict) -> None:
@@ -260,6 +288,7 @@ def _mis_fields(item: JobItem, p: dict) -> None:
     item.mis_name = p.get("name", "")
     item.mis_price = int(round(float(p.get("price") or 0)))
     item.mis_in_stock = bool(p.get("in_stock"))
+    _set_data(item, mis_status=_website_status(p))
     item.mis_image = p.get("thumbnail_1") or p.get("image") or ""
     item.category_id = p.get("category_id")
 
@@ -320,7 +349,7 @@ def _search_prices(db: Session, job: Job, pages: dict[str, str], tools: Tools) -
         item.need_link = m.need_link
         if m.level == CHECK:
             item.group = G_CHECK
-            item.data = {"candidates": m.candidates}
+            _set_data(item, candidates=m.candidates)
             counts["check"] += 1
         else:
             counts["found"] += 1
@@ -330,11 +359,18 @@ def _search_prices(db: Session, job: Job, pages: dict[str, str], tools: Tools) -
     db.commit()
 
 
+def _new_price(item: JobItem) -> int | None:
+    """StarTech's price when it is a real selling price (in stock or pre-order)."""
+    if shop_status(item) in (startech.IN_STOCK, startech.PRE_ORDER) and item.shop_price:
+        return int(item.shop_price)
+    return None
+
+
 def _price_group(item: JobItem, counts: dict | None = None) -> str:
-    """change when the price or stock on the website differs from StarTech."""
-    new_price = item.shop_price if item.shop_in_stock and item.shop_price else None
+    """change when the price or availability on the website differs from StarTech."""
+    new_price = _new_price(item)
     price_differs = new_price is not None and new_price != item.mis_price
-    stock_differs = item.shop_in_stock is not None and bool(item.shop_in_stock) != bool(item.mis_in_stock)
+    stock_differs = shop_status(item) != mis_status(item)
     if counts is not None:
         if price_differs:
             counts["changes"] += 1
@@ -348,15 +384,21 @@ def _price_group(item: JobItem, counts: dict | None = None) -> str:
 
 def _search_new(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> None:
     products = tools.api.products()  # all of them: a product may sit in another category
-    listings, category_of, errors = _read_shop(db, job, pages, tools)
-    _progress(db, job, "Checking which products are already on your website…", 96, phase="search")
+    listings, category_of, errors = _read_shop(db, job, pages, tools, span=(3, 85))
+    _progress(db, job, "Checking which products are already on your website…", 85, phase="search")
+    catalog = Catalog(products)
+    by_id = {int(x["id"]): x for x in products}
+    total = max(1, len(listings))
     by_code = {c: p for p in products if (c := _linked_code(p))}
     by_model = {str(p.get("model") or "").strip(): p for p in products if p.get("model")}
     counts = {"listings": len(listings), "exists": 0, "new": 0, "maybe": 0, "new_no_price": 0}
-    for code, l in listings.items():
+    for n, (code, l) in enumerate(listings.items(), start=1):
+        if n % 250 == 0:
+            _progress(db, job, f"Checking which products are already on your website: {n:,} of {total:,}…",
+                      85 + 14 * n / total, phase="search")
         item = JobItem(job=job, group=G_NEW, category_id=category_of.get(code))
         _listing_fields(item, l)
-        item.data = {"highlights": l.highlights}
+        _set_data(item, highlights=l.highlights)
         existing = by_code.get(code) or (by_model.get(code) if code in by_model else None)
         if existing:
             item.group = G_EXISTS
@@ -365,10 +407,10 @@ def _search_new(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> N
             item.note = "already on your website (linked)"
             counts["exists"] += 1
         else:
-            cands = find_candidates(l.name, "", products)
+            cands = catalog.candidates(l.name, "")
             sure = [c for c in cands if c.level == SURE]
             if sure:
-                p = next(x for x in products if int(x["id"]) == sure[0].product_id)
+                p = by_id[sure[0].product_id]
                 item.group = G_EXISTS
                 item.mis_id = int(p["id"])
                 item.mis_name = p.get("name", "")
@@ -376,7 +418,7 @@ def _search_new(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> N
                 item.note = "already on your website (same name)"
                 counts["exists"] += 1
             elif cands:
-                p = next(x for x in products if int(x["id"]) == cands[0].product_id)
+                p = by_id[cands[0].product_id]
                 item.group = G_MAYBE
                 item.mis_id = int(p["id"])
                 item.mis_name = p.get("name", "")
@@ -407,6 +449,7 @@ def _search_fix(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> N
         item = JobItem(job=job, group=G_NOTFOUND, note=m.note)
         _mis_fields(item, p)
         item.data = {
+            **(item.data or {}),
             "current": {
                 "brand": p.get("brand") or "",
                 "specs": p.get("specifications") or {},
@@ -479,6 +522,7 @@ def choose_candidate(item: JobItem, code: str) -> None:
             item.shop_name = c.get("name", "")
             item.shop_price = c.get("price")
             item.shop_in_stock = c.get("in_stock")
+            _set_data(item, shop_status=c.get("status") or (startech.IN_STOCK if c.get("in_stock") else startech.OUT_OF_STOCK))
             item.shop_url = c.get("url", "")
             item.shop_image = c.get("image", "")
             item.need_link = True
@@ -547,14 +591,17 @@ def _write_price(item: JobItem, tools: Tools) -> str:
         raise ValueError("No StarTech product chosen.")
     _link(item, tools)
     parts = []
-    if item.shop_in_stock and item.shop_price and item.shop_price != item.mis_price:
-        tools.api.set_price(item.mis_id, int(item.shop_price))
-        parts.append(f"price {item.mis_price:,} → {item.shop_price:,}")
-        item.mis_price = item.shop_price
-    if item.shop_in_stock is not None and bool(item.shop_in_stock) != bool(item.mis_in_stock):
-        tools.api.set_stock(item.mis_id, bool(item.shop_in_stock))
-        parts.append("now in stock" if item.shop_in_stock else "now out of stock")
-        item.mis_in_stock = bool(item.shop_in_stock)
+    new_price = _new_price(item)
+    if new_price is not None and new_price != item.mis_price:
+        tools.api.set_price(item.mis_id, new_price)
+        parts.append(f"price {item.mis_price:,} → {new_price:,}")
+        item.mis_price = new_price
+    want, have = shop_status(item), mis_status(item)
+    if want != have:
+        tools.api.set_status(item.mis_id, want)
+        parts.append(f"{startech.STATUS_LABELS.get(have, have)} → {startech.STATUS_LABELS.get(want, want)}")
+        item.mis_in_stock = want == startech.IN_STOCK
+        _set_data(item, mis_status=want)
     return ("Updated: " + ", ".join(parts)) if parts else "Linked; nothing else to change."
 
 
@@ -566,25 +613,28 @@ def _write_new(item: JobItem, tools: Tools, options: dict) -> str:
         _link(item, tools)
         item.group = G_EXISTS
         return f"Linked to website product #{item.mis_id}"
-    if not item.shop_price:
-        raise ValueError("StarTech shows no price for this product, so it can't be added.")
     if not item.category_id:
         raise ValueError("No website category for this product.")
     detail = startech.fetch_product(item.shop_url, fetch=tools.fetch)
     images = prepare_images(detail.images or [item.shop_image], download=tools.download)
     if not images:
         raise ValueError("No photo could be downloaded, so it was not added.")
+    status = shop_status(item)
+    if status == startech.IN_STOCK and not item.shop_price:
+        status = startech.CONTACT  # in stock, but no price shown
+    price = _new_price(item) or (detail.price if status == startech.PRE_ORDER and detail.price else 0) or 0
     body = {
         "name": detail.name or item.shop_name,
-        "price": int(item.shop_price),
-        "regular_price": int(item.shop_regular_price or item.shop_price),
+        "price": int(price),
+        "regular_price": int(max(item.shop_regular_price or 0, price)),
+        "stock_status": status,
         "category_id": int(item.category_id),
         "brand": detail.brand,
         "model": detail.model,
         "mpn": detail.mpn,
         "specs": detail.specs,
         "short_desc": "\n".join((item.data or {}).get("highlights") or [])[:1000],
-        "in_stock": bool(item.shop_in_stock),
+        "in_stock": status == startech.IN_STOCK,
         "source": {"shop": SHOP, "code": item.shop_code, "url": item.shop_url},
         "images": images,
     }
@@ -592,7 +642,8 @@ def _write_new(item: JobItem, tools: Tools, options: dict) -> str:
     item.mis_id = int(res.get("id"))
     if res.get("created"):
         item.group = G_EXISTS
-        return f"Added as website product #{item.mis_id} with {res.get('images') or len(images)} photo(s)"
+        label = startech.STATUS_LABELS.get(status, status)
+        return f"Added as website product #{item.mis_id} ({label}) with {res.get('images') or len(images)} photo(s)"
     item.group = G_EXISTS
     how = {"source": "same StarTech product", "mpn": "same MPN", "name": "same name"}.get(res.get("matched"), "")
     return f"Not added: already on your website as #{item.mis_id} ({how})"

@@ -16,7 +16,7 @@ import httpx
 logger = logging.getLogger(__name__)
 
 TOKEN_ENV = "STORE_API_TOKEN"
-REQUIRED_API_VERSION = 2  # website Store API with product links, photo lists and api_version
+REQUIRED_API_VERSION = 3  # website Store API with product links, photo lists and availability status
 
 
 class MisApiError(Exception):
@@ -128,8 +128,8 @@ class MisApi:
                 logger.warning("website Store API version %s is older than required %s — refusing to run",
                                data.get("api_version") or 1, REQUIRED_API_VERSION)
                 raise MisApiError(
-                    "Your website's Store API is too old for this Price Lagbe (it would ignore photos and "
-                    "product links). Deploy the website update first."
+                    "Your website's Store API is too old for this Price Lagbe (it doesn't know product "
+                    "availability: upcoming, pre-order, contact for price). Deploy the website update first."
                 )
             batch = data.get("products") or []
             out.extend(batch)
@@ -143,6 +143,10 @@ class MisApi:
 
     def set_stock(self, product_id: int, in_stock: bool) -> dict:
         return self._request("PUT", f"/api/store/products/{product_id}/stock", json={"in_stock": in_stock})
+
+    def set_status(self, product_id: int, status: str) -> dict:
+        """in_stock, out_of_stock, upcoming, pre_order or contact_for_price."""
+        return self._request("PUT", f"/api/store/products/{product_id}/stock", json={"status": status})
 
     def link(self, product_id: int, shop: str, code: str, url: str = "") -> dict:
         return self._request(
