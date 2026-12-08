@@ -996,3 +996,12 @@ def test_status_has_live_details(env):
     assert d["category"] == "Graphics Card" and d["page"] == 2 and d["category_total"] == 3
     jobs._done(j)
     s.close()
+
+
+
+def test_website_filter_values_are_not_a_difference():
+    from app.jobs import _details_same
+
+    cur = {"brand": "ASUS", "specs": {"Capacity": "1TB", "capacity__filter": "1TB", "interface__filter": "SATA"}}
+    new = {"brand": "ASUS", "specs": {"Capacity": "1TB"}}
+    assert _details_same(cur, new)

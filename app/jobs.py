@@ -608,7 +608,7 @@ def _search_fix(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> N
                 **(item.data or {}),
                 "current": {
                     "brand": p.get("brand") or "",
-                    "specs": p.get("specifications") or {},
+                    "specs": {k: v for k, v in (p.get("specifications") or {}).items() if not str(k).endswith("__filter")},
                     "photos": p.get("photos") or ([p["thumbnail_1"]] if p.get("thumbnail_1") else []),
                 }
             }
@@ -679,7 +679,8 @@ def _spec_key(label: str) -> str:
 
 
 def _details_same(current: dict, proposed: dict) -> bool:
-    cur = {(_spec_key(k)): str(v).strip() for k, v in (current.get("specs") or {}).items()}
+    # "<spec>__filter" values are the website's own filter values (it fills them itself): not a difference.
+    cur = {(_spec_key(k)): str(v).strip() for k, v in (current.get("specs") or {}).items() if not str(k).endswith("__filter")}
     new = {(_spec_key(k)): str(v).strip() for k, v in (proposed.get("specs") or {}).items()}
     return cur == new and (current.get("brand") or "") == (proposed.get("brand") or "")
 
