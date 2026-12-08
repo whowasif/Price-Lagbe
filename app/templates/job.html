@@ -21,9 +21,37 @@
     <span><span id="progress-pct">0%</span><span id="progress-eta" class="muted"></span></span>
   </div>
   <div class="progress-track"><div class="progress-fill" id="progress-fill" style="width:0%"></div></div>
-  <div class="progress-foot"><span id="progress-text">{{ job.progress }}</span>
-    <span class="hint">You can leave this page or minimise the window — you'll get a notification when it's done.</span></div>
+  <div class="progress-foot"><span id="progress-text">{{ job.progress }}</span></div>
+  <dl class="run-details" id="run-details"></dl>
+  <div class="run-controls">
+    <form method="post" action="/jobs/{{ job.id }}/pause"><button class="btn" type="submit" id="btn-pause">⏸ Pause</button></form>
+    <form method="post" action="/jobs/{{ job.id }}/stop" onsubmit="return confirm('Stop this run? {{ 'What is already written stays; the rest is not written.' if job.status == 'writing' else 'The search is thrown away.' }}');">
+      <button class="btn btn-danger" type="submit" id="btn-stop">■ Stop</button></form>
+    <span class="hint" id="control-note">Pause keeps its place: you can resume later, even after closing Price Lagbe. You'll get a notification when it's done.</span>
+  </div>
 </div>
+{% endif %}
+
+{% if job.status == 'paused' %}
+{% set ps = job.state or {} %}
+<div class="callout callout-wait paused-box">
+  <div>
+    <strong>Paused{% if ps.phase == 'write' %} while writing to your website{% else %} while searching{% endif %}.</strong>
+    {{ ps.paused_reason or 'Press Resume to continue where it stopped.' }}
+    <div class="small">
+      {% if ps.phase == 'write' %}{{ (ps.pending or []) | length }} row(s) were approved; the ones already written are skipped when you resume.
+      {% else %}{{ (ps.done_cats or []) | length }} of {{ (job.category_ids or []) | length }} categories already read{% if ps.items_created %}; reading product pages{% endif %}.{% endif %}
+    </div>
+    <div class="run-controls">
+      <form method="post" action="/jobs/{{ job.id }}/resume"><button class="btn btn-primary" type="submit">▶ Resume</button></form>
+      <form method="post" action="/jobs/{{ job.id }}/stop" onsubmit="return confirm('Stop this run for good?');"><button class="btn btn-danger" type="submit">■ Stop</button></form>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{% if job.status == 'stopped' %}
+<div class="callout callout-muted"><div><strong>This search was stopped.</strong> {{ job.error }} Start a new run when you're ready.</div></div>
 {% endif %}
 
 {% if job.status == 'failed' %}
@@ -31,7 +59,7 @@
   <div class="small">If the reason isn't clear, open <a href="/setup?tab=log">Setup → Log</a> and use <strong>Save support file</strong>.</div></div></div>
 {% endif %}
 
-{% if job.status in ('ready', 'writing') %}
+{% if job.status in ('ready', 'writing') or (job.status == 'paused' and (job.state or {}).phase == 'write') %}
 <section class="panel summary">
   <h2>Summary</h2>
   {% if job.kind == 'prices' %}
@@ -241,7 +269,7 @@
     setTimeout(function () {
       fetch('/jobs/{{ job.id }}/status').then(function (r) { return r.json(); }).then(function (s) {
         if (s.status === 'searching' || s.status === 'writing') { show(s); poll(); }
-        else { document.title = baseTitle; window.location.reload(); }
+        else { document.title = baseTitle; window.location.replace('/jobs/{{ job.id }}'); }
       }).catch(poll);
     }, 1500);
   })();
@@ -252,7 +280,40 @@
     var m = Math.round(sec / 60);
     return m < 60 ? ' · about ' + m + ' min left' : ' · about ' + Math.floor(m / 60) + ' h ' + (m % 60) + ' min left';
   }
+  function esc(v) { return String(v).replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function dur(sec) {
+    if (sec == null) return '';
+    var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), x = sec % 60;
+    return (h ? h + ' h ' : '') + (h || m ? m + ' min ' : '') + (h ? '' : x + ' s');
+  }
+  function row(label, value, cls) {
+    return value === undefined || value === null || value === '' ? '' :
+      '<div class="' + (cls || '') + '"><dt>' + label + '</dt><dd>' + value + '</dd></div>';
+  }
+  function showDetails(d, requested) {
+    var box = document.getElementById('run-details'); if (!box) return;
+    var h = '';
+    h += row('Now', d.stage ? esc(d.stage) : '');
+    if (d.category) h += row('Category', esc(d.category) + (d.category_n ? ' <span class="muted">(' + d.category_n + ' of ' + d.category_total + ')</span>' : '') + (d.page ? ' · page ' + d.page : ''));
+    if (d.found != null && d.category) h += row('Found so far', Number(d.found).toLocaleString() + ' StarTech products');
+    if (d.item) h += row('Item', esc(d.item) + (d.item_n ? ' <span class="muted">(' + Number(d.item_n).toLocaleString() + ' of ' + Number(d.item_total).toLocaleString() + ')</span>' : ''));
+    if (d.done != null) h += row('Done / failed', '<strong>' + Number(d.done).toLocaleString() + '</strong> done · <strong>' + Number(d.failed || 0).toLocaleString() + '</strong> failed' + (d.item_total ? ' · ' + Number(Math.max(0, d.item_total - (d.item_n || 0))).toLocaleString() + ' to go' : ''));
+    if (d.elapsed_s != null) {
+      var speed = d.item_n && d.elapsed_s > 30 && d.done != null ? ' · about ' + Math.round((d.done + (d.failed || 0)) / (d.elapsed_s / 60)) + ' per minute' : '';
+      h += row('Running for', dur(d.elapsed_s) + speed);
+    }
+    if (d.last_result) h += row('Last done', esc(d.last_result), 'ok');
+    if (d.last_error) h += row('Last problem', esc(d.last_error), 'bad');
+    if (d.note) h += row('Note', esc(d.note), 'warn');
+    box.innerHTML = h;
+    if (requested) {
+      var note = document.getElementById('control-note');
+      if (note) note.textContent = requested === 'pause' ? 'Pausing after the current step…' : 'Stopping after the current step…';
+      ['btn-pause', 'btn-stop'].forEach(function (id) { var b = document.getElementById(id); if (b) b.disabled = true; });
+    }
+  }
   function show(s) {
+    showDetails(s.details || {}, s.requested);
     var t = document.getElementById('progress-text'); if (t) t.textContent = s.progress || '';
     if (s.percent != null) {
       var p = Math.floor(s.percent);

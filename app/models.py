@@ -19,6 +19,8 @@ KIND_FIX = "fix"
 SEARCHING = "searching"  # reading shop pages, building the list
 READY = "ready"  # list ready for the user to approve
 WRITING = "writing"  # writing approved items to the website
+PAUSED = "paused"  # paused by you, by a lost connection or by closing the app; can be resumed
+STOPPED = "stopped"  # search stopped by you; can't be resumed
 FAILED = "failed"
 
 # Item groups
@@ -59,6 +61,8 @@ class Job(Base):
     summary: Mapped[dict] = mapped_column(JSON, default=dict)
     progress: Mapped[str] = mapped_column(Text, default="")
     error: Mapped[str] = mapped_column(Text, default="")
+    # Where a running/paused run is, so it can continue: {"phase": "search"|"write", ...}
+    state: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     searched_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     written_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -446,8 +446,9 @@ def test_website_unreachable_fails_cleanly(env):
 
     env.api.products = boom
     job, r = _run(env, "prices", [36])
-    assert job.status == "failed" and "Could not reach the website" in job.error
-    assert "This run failed" in r.text
+    assert job.status == "paused", "no connection: the run waits for you instead of failing"
+    assert "Internet connection lost" in job.state["paused_reason"]
+    assert "Resume" in r.text
 
 
 def test_paging_and_search(env):
@@ -788,3 +789,207 @@ def test_status_change_is_written(env):
     assert env.api.products_db[pid]["stock_status"] == "upcoming"
     assert env.api.products_db[pid]["price"] == 400000, "no StarTech price: your price is kept"
     assert "In stock → Upcoming" in _items(env, job.id)[0].result_message
+
+
+
+# ---------------------------------------------------------------------------
+# Pause / resume / stop, lost connection, shutdown
+# ---------------------------------------------------------------------------
+
+
+def _price_run_with_changes(env):
+    _gpu_shop(env)
+    a = env.api
+    ids = [
+        a.add("MSI GeForce RTX 5060 8G VENTUS 2X OC 8GB GDDR7 Graphics Card", 45000, 36, brand="MSI"),
+        a.add("ASUS Dual GeForce RTX 3050 V2 8GB GDDR6 Graphics Card", 30000, 36, brand="ASUS"),
+        a.add("ZOTAC GAMING GeForce RTX 5070 Twin Edge 12GB GDDR7 Graphics Card", 80000, 36, brand="ZOTAC"),
+    ]
+    job, _ = _run(env, "prices", [36])
+    rows = _items(env, job.id, "change")
+    assert len(rows) == 3
+    return job, rows, ids
+
+
+def _job(env, job_id):
+    s = env.session()
+    job = s.get(Job, job_id)
+    s.expunge_all()
+    s.close()
+    return job
+
+
+def test_pause_during_write_and_resume(env):
+    from app import jobs
+
+    job, rows, ids = _price_run_with_changes(env)
+    real = env.api.set_price
+    calls = {"n": 0}
+
+    def set_price(pid, price):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            jobs.request_control(job.id, "pause")  # you press Pause while the first row is written
+        return real(pid, price)
+
+    env.api.set_price = set_price
+    env.client.post(f"/jobs/{job.id}/approve", data={"group": "change", "scope": "all"})
+    j = _job(env, job.id)
+    assert j.status == "paused" and j.state["phase"] == "write" and "Paused by you" in j.state["paused_reason"]
+    done = [r for r in _items(env, job.id) if r.result == "done"]
+    assert len(done) == 1, "the row in progress finished; the rest waits"
+    page = env.client.get(f"/jobs/{job.id}").text
+    assert "Resume" in page and "Paused while writing" in page
+
+    r = env.client.post(f"/jobs/{job.id}/resume")
+    j = _job(env, job.id)
+    assert j.status == "ready" and not j.state
+    assert all(r.result == "done" for r in _items(env, job.id, "change"))
+    assert calls["n"] == 3, "each row written once: the finished row is not written again"
+
+
+def test_lost_connection_while_writing_pauses_and_nothing_fails(env):
+    import httpx
+
+    job, rows, ids = _price_run_with_changes(env)
+    real = env.api.set_price
+    down = {"on": True}
+
+    def set_price(pid, price):
+        if down["on"]:
+            raise httpx.ConnectError("[Errno -3] Temporary failure in name resolution")
+        return real(pid, price)
+
+    env.api.set_price = set_price
+    env.client.post(f"/jobs/{job.id}/approve", data={"group": "change", "scope": "all"})
+    j = _job(env, job.id)
+    assert j.status == "paused" and "Internet connection lost" in j.state["paused_reason"]
+    assert not [r for r in _items(env, job.id) if r.result == "failed"], "rows are not marked failed"
+    down["on"] = False
+    env.client.post(f"/jobs/{job.id}/resume")
+    assert _job(env, job.id).status == "ready"
+    assert all(r.result == "done" for r in _items(env, job.id, "change"))
+
+
+def test_stop_while_paused_keeps_what_was_written(env):
+    from app import jobs
+
+    job, rows, ids = _price_run_with_changes(env)
+    real = env.api.set_price
+
+    def set_price(pid, price):
+        jobs.request_control(job.id, "pause")
+        return real(pid, price)
+
+    env.api.set_price = set_price
+    env.client.post(f"/jobs/{job.id}/approve", data={"group": "change", "scope": "all"})
+    env.client.post(f"/jobs/{job.id}/stop")
+    j = _job(env, job.id)
+    assert j.status == "ready" and not j.state
+    results = [r.result for r in _items(env, job.id, "change")]
+    assert results.count("done") == 1 and results.count("") == 2
+
+
+def test_search_pauses_on_lost_connection_and_continues_with_the_next_category(env):
+    import httpx
+
+    _gpu_shop(env)
+    env.set_pages({36: GPU, 22: MINI})
+    env.web.pages[MINI + "?limit=90"] = category_page([card("701", "ASUS NUC 15 Pro Core 5 210H Portable Mini PC", 63000)])
+    env.api.add("ASUS NUC 15 Pro Core 5 210H Portable Mini PC", 60000, 22, brand="ASUS")
+    real_fetch = env.web.fetch
+    down = {"on": True}
+
+    def fetch(url):
+        if "portable-mini-pc" in url and down["on"]:
+            raise httpx.ConnectError("[Errno -3] Temporary failure in name resolution")
+        return real_fetch(url)
+
+    env.web.fetch = fetch
+    env.client.get("/start/prices")
+    r = env.client.post("/start/prices", data={"shop": "startech", "category": ["36", "22"]})
+    s = env.session()
+    job = s.query(Job).order_by(Job.id.desc()).first()
+    s.expunge_all(); s.close()
+    assert job.status == "paused" and job.state["phase"] == "search"
+    assert job.state["done_cats"] == [36], "the graphics card pages are saved"
+    gpu_reads = sum(1 for u in env.web.fetched if "graphics-card" in u)
+
+    down["on"] = False
+    env.client.post(f"/jobs/{job.id}/resume")
+    j = _job(env, job.id)
+    assert j.status == "ready", j.error
+    assert sum(1 for u in env.web.fetched if "graphics-card" in u) == gpu_reads, "finished categories are not read again"
+    assert j.summary["listings"] == 8 and j.summary["products"] == 1
+
+
+def test_closing_the_app_pauses_running_jobs(env):
+    from app.main import pause_interrupted_runs
+
+    s = env.session()
+    a = Job(kind="new", category_ids=[36], category_names=["Graphics Card"], status="searching",
+            state={"phase": "search", "pages": {}, "done_cats": [36]})
+    b = Job(kind="prices", category_ids=[36], category_names=["Graphics Card"], status="writing",
+            state={"phase": "write", "pending": [1, 2], "options": {}})
+    c = Job(kind="prices", category_ids=[36], category_names=["Graphics Card"], status="searching", state={})
+    s.add_all([a, b, c]); s.commit()
+    ids = (a.id, b.id, c.id)
+    s.close()
+    pause_interrupted_runs()
+    ja, jb, jc = (_job(env, i) for i in ids)
+    assert ja.status == "paused" and "closed" in ja.state["paused_reason"]
+    assert jb.status == "paused" and jb.state["pending"] == [1, 2]
+    assert jc.status == "failed", "runs from older versions without a saved place can't continue"
+
+
+def test_stop_a_paused_search(env):
+    s = env.session()
+    j = Job(kind="new", category_ids=[36], category_names=["Graphics Card"], status="paused",
+            state={"phase": "search", "pages": {}, "done_cats": [], "paused_reason": "x"})
+    s.add(j); s.commit(); jid = j.id; s.close()
+    env.client.post(f"/jobs/{jid}/stop")
+    assert _job(env, jid).status == "stopped"
+    assert "was stopped" in env.client.get(f"/jobs/{jid}").text
+
+
+def test_photo_falls_back_to_the_original_when_the_500px_copy_is_missing():
+    from app.photos import prepare_images
+
+    got = []
+
+    def download(url):
+        got.append(url)
+        if "-500x500" in url:
+            raise RuntimeError("Client error '403 Forbidden'")
+        return png_bytes()
+
+    out = prepare_images(["https://www.startech.com.bd/image/cache/catalog/battery/asus f9/asus-f9-500x500.webp"],
+                         download=download)
+    assert len(out) == 1
+    assert got[1] == "https://www.startech.com.bd/image/catalog/battery/asus f9/asus-f9.webp"
+
+
+def test_photo_download_raises_when_the_internet_is_gone():
+    import httpx
+
+    from app.photos import prepare_images
+
+    def download(url):
+        raise httpx.ConnectError("[Errno -3] Temporary failure in name resolution")
+
+    with pytest.raises(httpx.ConnectError):
+        prepare_images(["https://www.startech.com.bd/image/cache/catalog/x-500x500.webp"], download=download)
+
+
+def test_status_has_live_details(env):
+    from app import jobs
+
+    s = env.session()
+    j = Job(kind="new", category_ids=[36], category_names=["Graphics Card"], status="searching", state={})
+    s.add(j); s.commit()
+    jobs._progress(s, j, "Reading", 10, phase="search", stage="Reading StarTech category pages",
+                   category="Graphics Card", category_n=1, category_total=3, page=2)
+    d = env.client.get(f"/jobs/{j.id}/status").json()["details"]
+    assert d["category"] == "Graphics Card" and d["page"] == 2 and d["category_total"] == 3
+    jobs._done(j)
+    s.close()

@@ -18,8 +18,10 @@ from app.models import (
     KIND_FIX,
     KIND_NEW,
     KIND_PRICES,
+    PAUSED,
     READY,
     SEARCHING,
+    STOPPED,
     WRITING,
 )
 
@@ -68,6 +70,8 @@ JOB_STATUS = {
     SEARCHING: ("Searching…", "info"),
     READY: ("Ready", "ok"),
     WRITING: ("Writing…", "info"),
+    PAUSED: ("Paused", "wait"),
+    STOPPED: ("Stopped", "muted"),
     FAILED: ("Failed", "bad"),
 }
 

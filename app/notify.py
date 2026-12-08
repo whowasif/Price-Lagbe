@@ -74,6 +74,13 @@ def write_done(job, ok: int, bad: int) -> None:
     send(f"{_title(job)}: done", body, f"/jobs/{job.id}")
 
 
+def interrupted(job, action: str, reason: str) -> None:
+    if action == "stop":
+        send(f"{_title(job)}: stopped", reason, f"/jobs/{job.id}")
+    else:
+        send(f"{_title(job)}: paused", reason + " Click to open it.", f"/jobs/{job.id}")
+
+
 # ---------------------------------------------------------------------------
 # Sending
 # ---------------------------------------------------------------------------

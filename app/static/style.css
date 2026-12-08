@@ -367,3 +367,20 @@ details.advanced[open] > summary { margin-bottom: .8rem; color: var(--ink); }
 .status-upcoming { background: var(--info-bg); color: var(--info); }
 .status-pre_order { background: #fff4e5; color: #9a5b00; }
 .status-contact_for_price { background: #eef0f3; color: #475467; }
+
+/* ---- run details & controls -------------------------------------------- */
+.run-details { display: grid; grid-template-columns: 1fr; gap: 4px; margin: 12px 0 4px; font-size: .93em; }
+.run-details div { display: grid; grid-template-columns: 130px 1fr; gap: 10px; padding: 4px 0; border-top: 1px solid var(--line); }
+.run-details dt { color: var(--muted); }
+.run-details dd { margin: 0; overflow-wrap: anywhere; }
+.run-details .ok dd { color: var(--ok); }
+.run-details .bad dd { color: var(--bad, #b42318); }
+.run-details .warn dd { color: #9a5b00; font-weight: 600; }
+.run-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.run-controls form { margin: 0; }
+.btn-danger { color: #b42318; border-color: #f1b8b2; }
+.btn-danger:hover { background: #fdecea; }
+.callout-wait { border-left: 4px solid #d99a00; }
+.callout-muted { border-left: 4px solid var(--line-strong); }
+.paused-box .run-controls { margin-top: 10px; }
+@media (max-width: 560px) { .run-details div { grid-template-columns: 1fr; gap: 0; } }

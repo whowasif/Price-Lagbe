@@ -36,9 +36,11 @@ from app.models import (
     KIND_FIX,
     KIND_NEW,
     KIND_PRICES,
+    PAUSED,
     R_DONE,
     READY,
     SEARCHING,
+    STOPPED,
     WRITING,
     Job,
     JobItem,
@@ -64,11 +66,26 @@ PAGE_SIZE = 50
 async def lifespan(app: FastAPI):
     logger.info("Price Lagbe starting (database %s)", dbmod.engine.url.render_as_string(hide_password=True))
     Base.metadata.create_all(bind=dbmod.engine)
-    # Runs that were cut off (app stopped) can't continue.
+    dbmod.upgrade_schema(dbmod.engine)
+    pause_interrupted_runs()
+    yield
+
+
+def pause_interrupted_runs() -> None:
+    """Runs cut off by closing the app or a shutdown: pause them so they can be resumed."""
     s = dbmod.SessionLocal()
     try:
         for job in s.query(Job).filter(Job.status.in_([SEARCHING, WRITING])).all():
-            if job.status == SEARCHING:
+            state = dict(job.state or {})
+            if state.get("phase") in ("search", "write"):
+                job.status = PAUSED
+                state["paused_reason"] = (
+                    "Price Lagbe was closed (or the computer shut down) while this was running. "
+                    "Press Resume to continue where it stopped."
+                )
+                job.state = state
+                logger.info("job %s was interrupted during %s - now paused", job.id, state["phase"])
+            elif job.status == SEARCHING:
                 job.status = FAILED
                 job.error = "Stopped before finishing (the app was closed). Start a new run."
             else:
@@ -77,7 +94,6 @@ async def lifespan(app: FastAPI):
         s.commit()
     finally:
         s.close()
-    yield
 
 
 app = FastAPI(title="Price Lagbe", lifespan=lifespan)
@@ -375,10 +391,82 @@ def job_status(job_id: int, db: Session = Depends(get_db)):
     job = db.get(Job, job_id)
     if not job:
         return JSONResponse({"status": "missing"}, status_code=404)
-    from app.jobs import percent
+    from app.jobs import CONTROL, details, percent
 
     pct, eta = percent(job.id)
-    return JSONResponse({"status": job.status, "progress": job.progress, "percent": pct, "eta_s": eta})
+    return JSONResponse({
+        "status": job.status, "progress": job.progress, "percent": pct, "eta_s": eta,
+        "details": details(job.id), "requested": CONTROL.get(job.id, ""),
+    })
+
+
+@app.post("/jobs/{job_id}/pause")
+def pause_job(job_id: int, db: Session = Depends(get_db)):
+    job = db.get(Job, job_id)
+    if job and job.status in (SEARCHING, WRITING) and jobs.active_job_id() == job.id:
+        jobs.request_control(job.id, "pause")
+        return _redirect(f"/jobs/{job_id}", "Pausing after the current step…")
+    return _redirect(f"/jobs/{job_id}", "This run isn't running.", "error")
+
+
+@app.post("/jobs/{job_id}/stop")
+def stop_job(job_id: int, db: Session = Depends(get_db)):
+    job = db.get(Job, job_id)
+    if not job:
+        return _redirect("/history", "That run no longer exists.", "error")
+    if job.status in (SEARCHING, WRITING) and jobs.active_job_id() == job.id:
+        jobs.request_control(job.id, "stop")
+        return _redirect(f"/jobs/{job_id}", "Stopping after the current step…")
+    if job.status == PAUSED:
+        phase = (job.state or {}).get("phase")
+        if phase == "write":
+            job.status = READY
+            msg = "Stopped. What was written stays; the rest is not written (you can approve it again)."
+        else:
+            job.status = STOPPED
+            job.error = "Stopped by you."
+            jobs.clear_checkpoint(job.id)
+            msg = "Search stopped."
+        job.state = {}
+        db.commit()
+        logger.info("job %s stopped while paused (%s)", job.id, phase)
+        return _redirect(f"/jobs/{job_id}", msg)
+    return _redirect(f"/jobs/{job_id}", "This run isn't running.", "error")
+
+
+@app.post("/jobs/{job_id}/resume")
+def resume_job(job_id: int, db: Session = Depends(get_db)):
+    job = db.get(Job, job_id)
+    if not job or job.status != PAUSED:
+        return _redirect(f"/jobs/{job_id}", "This run isn't paused.", "error")
+    if not jobs.try_claim(job.id):
+        return _redirect(f"/jobs/{job_id}", "Another run is working. Pause or finish it first.", "error")
+    state = dict(job.state or {})
+    phase = state.get("phase")
+    logger.info("job %s RESUME (%s)", job.id, phase)
+    if phase == "write":
+        ids, options = list(state.get("pending") or []), dict(state.get("options") or {})
+
+        def work(s: Session, j: Job) -> None:
+            tools = app.state.make_tools(s)
+            try:
+                jobs.write(s, j, ids, tools, options)
+            finally:
+                tools.api.close()
+    else:
+        pages_snapshot = dict(state.get("pages") or get_pages(db))
+
+        def work(s: Session, j: Job) -> None:
+            tools = app.state.make_tools(s)
+            try:
+                jobs.search(s, j, pages_snapshot, tools)
+            finally:
+                tools.api.close()
+
+    job.status = WRITING if phase == "write" else SEARCHING
+    db.commit()
+    _start_thread(job.id, work)
+    return _redirect(f"/jobs/{job_id}", "Resumed.")
 
 
 @app.post("/jobs/{job_id}/approve")
@@ -389,6 +477,8 @@ async def approve(job_id: int, request: Request, db: Session = Depends(get_db)):
     form = await request.form()
     group = str(form.get("group") or "")
     back = f"/jobs/{job.id}?" + urlencode({"group": group, "q": form.get("q") or "", "page": form.get("page") or 1})
+    if job.status == PAUSED:
+        return _redirect(back, "This run is paused. Resume it or stop it first.", "error")
     if job.status != READY:
         return _redirect(back, "This run is busy. Wait until it finishes.", "error")
     if group not in GROUPS or not GROUPS[group][2]:
@@ -439,7 +529,8 @@ async def approve(job_id: int, request: Request, db: Session = Depends(get_db)):
 @app.post("/jobs/{job_id}/delete")
 def delete_job(job_id: int, db: Session = Depends(get_db)):
     job = db.get(Job, job_id)
-    if job and job.status in (READY, FAILED) and jobs.active_job_id() != job.id:
+    if job and job.status in (READY, FAILED, PAUSED, STOPPED) and jobs.active_job_id() != job.id:
+        jobs.clear_checkpoint(job.id)
         db.delete(job)
         db.commit()
         return _redirect("/history", "Run removed from history.")

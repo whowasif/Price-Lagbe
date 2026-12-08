@@ -38,6 +38,12 @@ Each works the same way:
 3. Look through the tabs (**Price changes**, **Please check**, …). Tick the rows you agree with.
 4. Click **Update selected on website** / **Add selected to website**. The **Result** column shows what happened for each row.
 
+**While a run works** the page shows what it is doing: the category and page, the product, how many are done or failed, and how long it has been running.
+- **Pause** stops after the current step and keeps its place. **Resume** continues from there, even after closing Price Lagbe.
+- **Stop** ends it: a search is thrown away; when writing, what is already written stays and the rest is not written.
+- If the **internet drops**, Price Lagbe tries again a few times and then pauses by itself. Press **Resume** when you're back online.
+- If Price Lagbe is **closed or the computer shuts down** during a run, the run is paused. Open it and press **Resume**.
+
 **Please check** rows: the names are almost the same but not exactly. Pick the right StarTech product from the list, or leave the row unticked.
 If your website has the same product twice, the row says so — approve the one to keep and delete the other in the website admin.
 

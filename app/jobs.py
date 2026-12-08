@@ -8,7 +8,9 @@ Each job has two steps:
 
 from __future__ import annotations
 
+import json
 import logging
+from dataclasses import asdict
 import threading
 import time
 from dataclasses import dataclass, field
@@ -34,14 +36,17 @@ from app.models import (
     KIND_FIX,
     KIND_NEW,
     KIND_PRICES,
+    PAUSED,
     R_DONE,
     R_FAILED,
     READY,
     SEARCHING,
+    STOPPED,
     WRITING,
     Job,
     JobItem,
 )
+from app.net import is_network_error
 from app.photos import Download, prepare_images
 
 logger = logging.getLogger(__name__)
@@ -94,14 +99,133 @@ class Tools:
 PERCENT: dict[int, dict] = {}
 
 
-def _progress(db: Session, job: Job, text: str, pct: float | None = None, *, phase: str = "") -> None:
+def _progress(db: Session, job: Job, text: str, pct: float | None = None, *, phase: str = "", **info) -> None:
+    """Report progress (and details for the run page); also the place where Pause/Stop take effect."""
     job.progress = text
+    state = PERCENT.get(job.id)
     if pct is not None:
-        state = PERCENT.get(job.id)
         if state is None or (phase and state.get("phase") != phase):
-            state = PERCENT[job.id] = {"pct": 0.0, "phase": phase, "started": time.monotonic()}
+            state = PERCENT[job.id] = {"pct": 0.0, "phase": phase, "started": time.monotonic(), "info": {}}
         state["pct"] = max(0.0, min(100.0, float(pct)))
+    if info:
+        if state is None:
+            state = PERCENT[job.id] = {"pct": 0.0, "phase": phase, "started": time.monotonic(), "info": {}}
+        details = state.setdefault("info", {})
+        for k, v in info.items():
+            if v is None:
+                details.pop(k, None)
+            else:
+                details[k] = v
     db.commit()
+    _check_control(job)
+
+
+def details(job_id: int) -> dict:
+    """What a running job is doing right now, for the run page."""
+    state = PERCENT.get(job_id) or {}
+    out = dict(state.get("info") or {})
+    if state.get("started"):
+        out["elapsed_s"] = int(time.monotonic() - state["started"])
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Pause / Stop, and waiting out a lost internet connection
+# ---------------------------------------------------------------------------
+
+CONTROL: dict[int, str] = {}  # job id -> "pause" | "stop" (asked for on the run page)
+NET_TRIES = 3
+NET_WAIT_S = 10
+
+
+class Interrupted(Exception):
+    def __init__(self, action: str, reason: str):
+        super().__init__(reason)
+        self.action = action  # "pause" | "stop"
+        self.reason = reason
+
+
+def request_control(job_id: int, action: str) -> None:
+    CONTROL[job_id] = action
+    logger.info("job %s: %s requested", job_id, action)
+
+
+def _check_control(job: Job) -> None:
+    action = CONTROL.get(job.id)
+    if action == "pause":
+        raise Interrupted("pause", "Paused by you. Press Resume to continue where it stopped.")
+    if action == "stop":
+        raise Interrupted("stop", "Stopped by you.")
+
+
+def _net(db: Session, job: Job, tools: "Tools", what: str, fn):
+    """Run fn; if the internet is gone, try again a few times, then pause the run."""
+    for attempt in range(1, NET_TRIES + 1):
+        _check_control(job)
+        try:
+            return fn()
+        except Interrupted:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            if not is_network_error(exc):
+                raise
+            logger.warning("job %s: connection problem while %s (try %d of %d): %s", job.id, what, attempt, NET_TRIES, exc)
+            if attempt == NET_TRIES:
+                raise Interrupted(
+                    "pause",
+                    f"Internet connection lost while {what}. Paused - press Resume when you're back online.",
+                ) from exc
+            _progress(db, job, job.progress, note=f"Connection problem - trying again in {NET_WAIT_S} s "
+                                                    f"(try {attempt} of {NET_TRIES})")
+            for _ in range(NET_WAIT_S):
+                _check_control(job)
+                tools.sleep(1)
+            _progress(db, job, job.progress, note=None)
+
+
+# ---------------------------------------------------------------------------
+# Saved StarTech listings of a search, so a paused search continues where it stopped
+# ---------------------------------------------------------------------------
+
+
+def _checkpoint_file(job_id: int):
+    from app.paths import data_dir
+
+    folder = data_dir() / "runs"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / f"job_{job_id}_listings.jsonl"
+
+
+def _save_listings(job_id: int, cid: int, items: list[startech.Listing]) -> None:
+    with open(_checkpoint_file(job_id), "a", encoding="utf-8") as f:
+        for it in items:
+            f.write(json.dumps({"cid": cid, "l": asdict(it)}, ensure_ascii=False) + "\n")
+
+
+def _load_listings(job_id: int) -> tuple[dict[str, startech.Listing], dict[str, int]]:
+    listings: dict[str, startech.Listing] = {}
+    category_of: dict[str, int] = {}
+    path = _checkpoint_file(job_id)
+    if not path.exists():
+        return listings, category_of
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            try:
+                row = json.loads(line)
+                item = startech.Listing(**row["l"])
+            except Exception:  # noqa: BLE001  (a line cut off by a shutdown)
+                continue
+            if item.code not in listings:
+                listings[item.code] = item
+                category_of[item.code] = int(row["cid"])
+    return listings, category_of
+
+
+def clear_checkpoint(job_id: int) -> None:
+    try:
+        _checkpoint_file(job_id).unlink()
+    except FileNotFoundError:
+        pass
 
 
 def percent(job_id: int) -> tuple[float | None, int | None]:
@@ -129,37 +253,55 @@ def _read_shop(
 ) -> tuple[dict[str, startech.Listing], dict[str, int], list[str]]:
     """Listings by shop code, the website category each came from, and page errors.
 
+    Each finished category is saved, so a paused or interrupted search continues with the next one.
     Progress moves from span[0] to span[1] percent while the category pages are read.
     """
     lo, hi = span
     total_cats = max(1, len(job.category_ids))
-    listings: dict[str, startech.Listing] = {}
-    category_of: dict[str, int] = {}
-    errors: list[str] = []
+    state = dict(job.state or {})
+    done = set(state.get("done_cats") or [])
+    errors: list[str] = list(state.get("errors") or [])
+    listings, category_of = _load_listings(job.id)
+    if done:
+        logger.info("job %s: continuing the search - %d of %d categories already read (%d products)",
+                    job.id, len(done), len(job.category_ids), len(listings))
     names = dict(zip(job.category_ids, job.category_names))
     for n, cid in enumerate(job.category_ids, start=1):
+        if cid in done:
+            continue
         url = pages.get(str(cid))
         label = names.get(cid, str(cid))
         _progress(db, job, f"Reading StarTech: {label} (category {n} of {len(job.category_ids)})",
-                  lo + (hi - lo) * (n - 1) / total_cats, phase="search")
+                  lo + (hi - lo) * (n - 1) / total_cats, phase="search",
+                  stage="Reading StarTech category pages", category=label, category_n=n,
+                  category_total=len(job.category_ids), page=None, found=len(listings), item=None)
+        items: list[startech.Listing] = []
         if not url:
             errors.append(f"{label}: no StarTech page set")
-            continue
+        else:
+            def on_page(page: int, count: int, label=label, n=n) -> None:
+                within = min(0.9, page * 0.5)  # pages per category are unknown until the last one
+                _progress(db, job, f"Reading StarTech: {label} (category {n} of {len(job.category_ids)}), page {page}, {count} products",
+                          lo + (hi - lo) * (n - 1 + within) / total_cats, phase="search",
+                          page=page, category_found=count, found=len(listings) + count)
 
-        def on_page(page: int, count: int, label=label, n=n) -> None:
-            within = min(0.9, page * 0.5)  # pages per category are unknown until the last one
-            _progress(db, job, f"Reading StarTech: {label} (category {n} of {len(job.category_ids)}), page {page}, {count} products",
-                      lo + (hi - lo) * (n - 1 + within) / total_cats, phase="search")
-
-        try:
-            items = startech.list_category(url, fetch=tools.fetch, delay_s=tools.delay_s, on_page=on_page)
-        except Exception as exc:  # noqa: BLE001
-            errors.append(f"{label}: could not read {url} ({exc})")
-            continue
+            try:
+                items = _net(db, job, tools, f"reading StarTech {label}",
+                             lambda url=url, on_page=on_page: startech.list_category(
+                                 url, fetch=tools.fetch, delay_s=tools.delay_s, on_page=on_page))
+            except Interrupted:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{label}: could not read {url} ({exc})")
+        _save_listings(job.id, cid, items)
         for item in items:
             if item.code not in listings:
                 listings[item.code] = item
                 category_of[item.code] = cid
+        done.add(cid)
+        state = {**dict(job.state or {}), "done_cats": sorted(done), "errors": errors}
+        job.state = state
+        db.commit()
     return listings, category_of, errors
 
 
@@ -303,7 +445,12 @@ def search(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> None:
     logger.info("job %s %s START categories=%s", job.id, job.kind, list(zip(job.category_ids, job.category_names)))
     try:
         job.status = SEARCHING
-        _progress(db, job, "Reading your website's products…", 1, phase="search")
+        job.error = ""
+        job.state = {**dict(job.state or {}), "phase": "search", "pages": pages}
+        job.state.pop("paused_reason", None)
+        db.commit()
+        _progress(db, job, "Reading your website's products…", 1, phase="search",
+                  stage="Reading your website's products")
         if job.kind == KIND_PRICES:
             _search_prices(db, job, pages, tools)
         elif job.kind == KIND_NEW:
@@ -315,10 +462,14 @@ def search(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> None:
         job.status = READY
         job.searched_at = _now()
         job.progress = ""
+        job.state = {}
         db.commit()
         _done(job)
+        clear_checkpoint(job.id)
         logger.info("job %s %s READY in %.1f s summary=%s", job.id, job.kind, time.monotonic() - started, job.summary)
         notify.search_done(job)
+    except Interrupted as it:
+        _interrupted(db, job, it, "search")
     except Exception as exc:  # noqa: BLE001
         logger.exception("job %s search FAILED after %.1f s", job.id, time.monotonic() - started)
         db.rollback()
@@ -331,7 +482,7 @@ def search(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> None:
 
 
 def _search_prices(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> None:
-    products = tools.api.products(job.category_ids)
+    products = _net(db, job, tools, "reading your website's products", lambda: tools.api.products(job.category_ids))
     listings, _cat, errors = _read_shop(db, job, pages, tools)
     _progress(db, job, "Matching products…", 96, phase="search")
     matches = _match_products(products, listings)
@@ -383,9 +534,11 @@ def _price_group(item: JobItem, counts: dict | None = None) -> str:
 
 
 def _search_new(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> None:
-    products = tools.api.products()  # all of them: a product may sit in another category
+    # all of them: a product may sit in another category
+    products = _net(db, job, tools, "reading your website's products", lambda: tools.api.products())
     listings, category_of, errors = _read_shop(db, job, pages, tools, span=(3, 85))
-    _progress(db, job, "Checking which products are already on your website…", 85, phase="search")
+    _progress(db, job, "Checking which products are already on your website…", 85, phase="search",
+              stage="Checking which products you already have", category=None, page=None)
     catalog = Catalog(products)
     by_id = {int(x["id"]): x for x in products}
     total = max(1, len(listings))
@@ -395,7 +548,8 @@ def _search_new(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> N
     for n, (code, l) in enumerate(listings.items(), start=1):
         if n % 250 == 0:
             _progress(db, job, f"Checking which products are already on your website: {n:,} of {total:,}…",
-                      85 + 14 * n / total, phase="search")
+                      85 + 14 * n / total, phase="search", stage="Checking which products you already have",
+                      category=None, page=None, item=l.name, item_n=n, item_total=total)
         item = JobItem(job=job, group=G_NEW, category_id=category_of.get(code))
         _listing_fields(item, l)
         _set_data(item, highlights=l.highlights)
@@ -438,60 +592,80 @@ def _search_new(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> N
 
 
 def _search_fix(db: Session, job: Job, pages: dict[str, str], tools: Tools) -> None:
-    products = tools.api.products(job.category_ids, full=True)
-    listings, _cat, errors = _read_shop(db, job, pages, tools, span=(3, 25))
-    _progress(db, job, "Matching products…", 27, phase="search")
-    matches = _match_products(products, listings)
-    counts = {"products": len(products), "to_update": 0, "check": 0, "notfound": 0, "unchanged": 0}
-    to_detail: list[JobItem] = []
-    for p in products:
-        m = matches[int(p["id"])]
-        item = JobItem(job=job, group=G_NOTFOUND, note=m.note)
-        _mis_fields(item, p)
-        item.data = {
-            **(item.data or {}),
-            "current": {
-                "brand": p.get("brand") or "",
-                "specs": p.get("specifications") or {},
-                "photos": p.get("photos") or ([p["thumbnail_1"]] if p.get("thumbnail_1") else []),
+    if not (job.state or {}).get("items_created"):
+        products = _net(db, job, tools, "reading your website's products",
+                        lambda: tools.api.products(job.category_ids, full=True))
+        listings, _cat, errors = _read_shop(db, job, pages, tools, span=(3, 25))
+        _progress(db, job, "Matching products…", 27, phase="search", stage="Matching products",
+                  category=None, page=None)
+        matches = _match_products(products, listings)
+        counts = {"products": len(products), "to_update": 0, "check": 0, "notfound": 0, "unchanged": 0}
+        for p in products:
+            m = matches[int(p["id"])]
+            item = JobItem(job=job, group=G_NOTFOUND, note=m.note)
+            _mis_fields(item, p)
+            item.data = {
+                **(item.data or {}),
+                "current": {
+                    "brand": p.get("brand") or "",
+                    "specs": p.get("specifications") or {},
+                    "photos": p.get("photos") or ([p["thumbnail_1"]] if p.get("thumbnail_1") else []),
+                }
             }
-        }
-        if m.listing is None:
-            counts["notfound"] += 1
-        else:
-            _listing_fields(item, m.listing)
-            item.need_link = m.need_link
-            if m.level == CHECK:
-                item.group = G_CHECK
-                item.data = {**item.data, "candidates": m.candidates}
-                counts["check"] += 1
+            if m.listing is None:
+                counts["notfound"] += 1
             else:
-                item.group = G_UPDATE
-                to_detail.append(item)
-        db.add(item)
-    db.commit()
-    for n, item in enumerate(to_detail, start=1):
-        _progress(db, job, f"Reading StarTech product details {n} of {len(to_detail)}…",
-                  28 + 71 * (n - 1) / max(1, len(to_detail)), phase="search")
-        if n > 1 and tools.delay_s:
+                _listing_fields(item, m.listing)
+                item.need_link = m.need_link
+                if m.level == CHECK:
+                    item.group = G_CHECK
+                    item.data = {**item.data, "candidates": m.candidates}
+                    counts["check"] += 1
+                else:
+                    item.group = G_UPDATE
+            db.add(item)
+        job.state = {**dict(job.state or {}), "items_created": True, "counts": counts, "errors": errors}
+        db.commit()
+        clear_checkpoint(job.id)  # the listings are in the rows now
+
+    counts = dict((job.state or {}).get("counts") or {})
+    errors = list((job.state or {}).get("errors") or [])
+    all_detail = (
+        db.query(JobItem).filter(JobItem.job_id == job.id, JobItem.group == G_UPDATE).order_by(JobItem.id).all()
+    )
+    to_detail = [i for i in all_detail if not (i.data or {}).get("detail_read")]
+    total = len(all_detail) + sum(1 for i in job.items if (i.data or {}).get("detail_read") and i.group != G_UPDATE)
+    start_n = total - len(to_detail)
+    for k, item in enumerate(to_detail, start=1):
+        n = start_n + k
+        _progress(db, job, f"Reading StarTech product details {n} of {total}…",
+                  28 + 71 * (n - 1) / max(1, total), phase="search", stage="Reading StarTech product pages",
+                  category=None, page=None, item=item.shop_name or item.mis_name, item_n=n, item_total=total)
+        if k > 1 and tools.delay_s:
             tools.sleep(tools.delay_s)
         try:
-            d = startech.fetch_product(item.shop_url, fetch=tools.fetch)
+            d = _net(db, job, tools, f"reading {item.shop_name[:60]}",
+                     lambda url=item.shop_url: startech.fetch_product(url, fetch=tools.fetch))
+        except Interrupted:
+            raise
         except Exception as exc:  # noqa: BLE001
             item.note = f"could not read the StarTech page ({exc})"
             item.group = G_NOTFOUND
+            item.data = {**(item.data or {}), "detail_read": True}
+            db.commit()
             continue
         proposed = {"brand": d.brand, "specs": d.specs, "photos": d.images, "model": d.model, "mpn": d.mpn}
-        item.data = {**item.data, "proposed": proposed}
+        item.data = {**item.data, "proposed": proposed, "detail_read": True}
         current = item.data["current"]
         if not d.specs and not d.images:
             item.group = G_NOTFOUND
             item.note = "StarTech page has no details"
         elif _details_same(current, proposed) and not item.need_link:
             item.group = G_SAME
-            counts["unchanged"] += 1
+            counts["unchanged"] = counts.get("unchanged", 0) + 1
         else:
-            counts["to_update"] += 1
+            counts["to_update"] = counts.get("to_update", 0) + 1
+        job.state = {**dict(job.state or {}), "counts": counts}
         db.commit()
     counts["notfound"] = sum(1 for i in job.items if i.group == G_NOTFOUND)
     job.summary = {**counts, "errors": errors}
@@ -533,45 +707,85 @@ def choose_candidate(item: JobItem, code: str) -> None:
 def write(db: Session, job: Job, item_ids: list[int], tools: Tools, options: dict | None = None) -> None:
     options = options or {}
     job.status = WRITING
+    job.error = ""
+    job.state = {"phase": "write", "pending": list(item_ids), "options": options}
     db.commit()
-    items = (
+    rows = (
         db.query(JobItem)
         .filter(JobItem.job_id == job.id, JobItem.id.in_(item_ids))
         .order_by(JobItem.id)
         .all()
     )
-    total = len(items)
-    logger.info("job %s WRITE start: %d item(s) options=%s", job.id, total, options)
+    total = len(rows)
+    already = sum(1 for i in rows if i.result == R_DONE)
+    todo = [i for i in rows if i.result != R_DONE]
+    logger.info("job %s WRITE start: %d item(s), %d already done, options=%s", job.id, total, already, options)
     ok = bad = 0
-    for n, item in enumerate(items, start=1):
-        _progress(db, job, f"Writing to your website: {n} of {total}…", 100 * (n - 1) / max(1, total), phase="write")
-        if item.result == R_DONE:
-            continue
-        try:
-            if job.kind == KIND_PRICES:
-                msg = _write_price(item, tools)
-            elif job.kind == KIND_NEW:
-                msg = _write_new(item, tools, options)
-            else:
-                msg = _write_fix(item, tools, options)
-            item.result = R_DONE
-            item.result_message = msg
-            ok += 1
-            logger.info("job %s item %s (#%s %r) DONE: %s", job.id, item.id, item.mis_id, (item.shop_name or item.mis_name)[:70], msg)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("job %s item %s (#%s %r) FAILED: %s", job.id, item.id, item.mis_id,
-                           (item.shop_name or item.mis_name)[:70], exc, exc_info=not isinstance(exc, (MisApiError, ValueError)))
-            item.result = R_FAILED
-            item.result_message = friendly_error(exc)
-            bad += 1
-        db.commit()
+    started = time.monotonic()
+    try:
+        for k, item in enumerate(todo, start=1):
+            n = already + k
+            name = item.shop_name or item.mis_name
+            _progress(db, job, f"Writing to your website: {n} of {total}…", 100 * (n - 1) / max(1, total),
+                      phase="write", stage="Writing to your website", item=name, item_n=n, item_total=total,
+                      done=already + ok, failed=bad, category=None, page=None)
+            try:
+                if job.kind == KIND_PRICES:
+                    msg = _net(db, job, tools, f"writing {name[:60]}", lambda item=item: _write_price(item, tools))
+                elif job.kind == KIND_NEW:
+                    msg = _net(db, job, tools, f"adding {name[:60]}", lambda item=item: _write_new(item, tools, options))
+                else:
+                    msg = _net(db, job, tools, f"updating {name[:60]}", lambda item=item: _write_fix(item, tools, options))
+                item.result = R_DONE
+                item.result_message = msg
+                ok += 1
+                logger.info("job %s item %s (#%s %r) DONE: %s", job.id, item.id, item.mis_id, name[:70], msg)
+                _progress(db, job, job.progress, last_result=f"{name[:80]}: {msg}")
+            except Interrupted:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("job %s item %s (#%s %r) FAILED: %s", job.id, item.id, item.mis_id,
+                               name[:70], exc, exc_info=not isinstance(exc, (MisApiError, ValueError)))
+                item.result = R_FAILED
+                item.result_message = friendly_error(exc)
+                bad += 1
+                _progress(db, job, job.progress, last_error=f"{name[:80]}: {item.result_message}")
+            db.commit()
+    except Interrupted as it:
+        logger.info("job %s WRITE interrupted after %d done, %d failed (%.0f s)", job.id, ok, bad, time.monotonic() - started)
+        _interrupted(db, job, it, "write")
+        return
     logger.info("job %s WRITE end: %d done, %d failed", job.id, ok, bad)
     job.status = READY
     job.written_at = _now()
     job.progress = ""
+    job.state = {}
     db.commit()
     _done(job)
     notify.write_done(job, ok, bad)
+
+
+def _interrupted(db: Session, job: Job, it: Interrupted, phase: str) -> None:
+    """Pause (keep the saved place) or stop a run."""
+    db.rollback()  # the row being worked on is done again on Resume
+    CONTROL.pop(job.id, None)
+    _done(job)
+    job.progress = ""
+    if it.action == "stop":
+        if phase == "search":
+            job.status = STOPPED
+            job.error = it.reason
+            clear_checkpoint(job.id)
+        else:
+            job.status = READY  # the rest stays unwritten; approve it again any time
+        job.state = {}
+        logger.info("job %s %s STOPPED: %s", job.id, phase, it.reason)
+    else:
+        job.status = PAUSED
+        job.state = {**dict(job.state or {}), "paused_reason": it.reason}
+        logger.info("job %s %s PAUSED: %s", job.id, phase, it.reason)
+    db.commit()
+    notify.interrupted(job, it.action, it.reason)
 
 
 def _link(item: JobItem, tools: Tools) -> None:
