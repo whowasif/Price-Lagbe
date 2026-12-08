@@ -38,6 +38,9 @@ REAL_CASES = [
     ("MSI GeForce RTX 5060 8G SHADOW 2X OC 8GB GDDR7 Graphics Card", "MSI GeForce RTX 5060 8G VENTUS 2X OC 8GB GDDR7 Graphics Card", DIFFERENT),
     ("ASUS PRIME GeForce RTX 5070 12GB GDDR7 OC Edition Graphics Card", "ASUS Dual GeForce RTX 5070 12GB GDDR7 OC Edition Graphics Card", DIFFERENT),
     ("AMD Ryzen 5 5600 Processor", "AMD Ryzen 5 5600 Desktop PC", DIFFERENT),
+    ("AMD Ryzen 5 7500F Processor", "AMD Ryzen 5 7500F Processor Gaming PC", DIFFERENT),
+    ("AMD Ryzen 3 3200G Budget Desktop PC With Monitor", "AMD Ryzen 3 3200G Desktop PC", DIFFERENT),  # bundle
+    ("ASUS TUF Gaming F16 FX608JHI Core i7 RTX 5050 8GB Graphics Laptop", "ASUS TUF Gaming F16 FX608JHI Core i7 RTX 5050 8GB Graphics Gaming Laptop", SURE),
     ("Laptop Battery For Lenovo Yoga 900", "Laptop Battery For Toshiba L-900", DIFFERENT),
     ("Laptop Battery For HP Omen 15-AX Pavilion 15-BC", "Laptop Keyboard For HP 15-AB", DIFFERENT),
     ("Apple Vision Pro (M5)", "Apple Mac Mini M5 Pro Chip", DIFFERENT),

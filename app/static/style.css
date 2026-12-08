@@ -384,3 +384,7 @@ details.advanced[open] > summary { margin-bottom: .8rem; color: var(--ink); }
 .callout-muted { border-left: 4px solid var(--line-strong); }
 .paused-box .run-controls { margin-top: 10px; }
 @media (max-width: 560px) { .run-details div { grid-template-columns: 1fr; gap: 0; } }
+
+.ext-link { display: inline-block; white-space: nowrap; font-size: .8em; font-weight: 600; padding: 0 6px; margin-left: 2px;
+  border: 1px solid var(--line); border-radius: 999px; text-decoration: none; color: var(--accent); background: var(--surface); }
+.ext-link:hover { background: var(--ok-bg); }

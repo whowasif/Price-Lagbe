@@ -46,10 +46,13 @@ _KINDS = [
     ("mouse", {"mouse", "mice"}),
     ("cable", {"cable", "cord", "connector"}),
     ("headset", {"headphone", "headphones", "headset", "earbuds", "earphone"}),
+    ("casing", {"casing", "chassis"}),
+    # A PC or laptop name often lists its parts ("Ryzen 5 7500F Processor Gaming PC", "RTX 5050 8GB Graphics
+    # Laptop", "Desktop PC With Monitor"), so "computer" is decided before processor, graphics and monitor.
+    ("computer", {"pc", "desktop", "laptop", "notebook", "macbook", "aio", "all-in-one", "imac", "nuc", "workstation"}),
     ("monitor", {"monitor"}),
     ("cpu", {"processor", "cpu"}),
     ("graphics", {"graphics", "graphic", "gpu"}),
-    ("computer", {"pc", "desktop", "laptop", "notebook", "macbook", "aio", "all-in-one", "imac", "nuc", "workstation"}),
 ]
 
 # First words that are not brands ("Laptop Battery For HP …").

@@ -1,5 +1,11 @@
 {% extends "base.html" %}
 {% block title %}#{{ job.id }} {{ KINDS[job.kind].title }} — Price Lagbe{% endblock %}
+{% macro web_link(id) -%}
+  <a class="ext-link" href="{{ site_url }}/products/{{ id }}" target="_blank" rel="noopener" title="Open on your website">↗ your website</a>
+{%- endmacro %}
+{% macro st_link(url) -%}
+  {% if url %}<a class="ext-link" href="{{ url }}" target="_blank" rel="noopener" title="Open on StarTech">↗ StarTech</a>{% endif %}
+{%- endmacro %}
 {% block content %}
 {% set s = job.summary or {} %}
 {% set st = JOB_STATUS.get(job.status, (job.status, 'muted')) %}
@@ -157,17 +163,17 @@
         {% endif %}
 
         {% if job.kind == 'prices' %}
-          <td><span class="prod-name">{{ r.mis_name }}</span> <span class="hint">#{{ r.mis_id }}</span></td>
+          <td><span class="prod-name">{{ r.mis_name }}</span> <span class="hint">#{{ r.mis_id }}</span> {{ web_link(r.mis_id) }}</td>
           <td>
             {% if r.group == 'check' and r.result != 'done' %}
               <select name="choice_{{ r.id }}" class="choice" aria-label="StarTech product for {{ r.mis_name }}">
                 {% for c in r.data.candidates %}
                 <option value="{{ c.code }}" {% if c.code == r.shop_code %}selected{% endif %}>{{ c.name }} — {% if c.price %}{{ taka(c.price) }}{% endif %} ({{ status_label(c.status or ('in_stock' if c.in_stock else 'out_of_stock')) }})</option>
                 {% endfor %}
-              </select>
+              </select> {{ st_link(r.shop_url) }}
               <div class="hint">{{ r.note }}</div>
             {% elif r.shop_code %}
-              <a href="{{ r.shop_url }}" target="_blank" rel="noopener">{{ r.shop_name }}</a>
+              <a href="{{ r.shop_url }}" target="_blank" rel="noopener">{{ r.shop_name }}</a> {{ st_link(r.shop_url) }}
               {% if r.need_link %}<div class="hint">{{ r.note }}</div>{% endif %}
             {% else %}<span class="muted small">{{ r.note }}</span>{% endif %}
           </td>
@@ -182,25 +188,27 @@
 
         {% elif job.kind == 'new' %}
           <td class="thumb-cell">{% if r.shop_image %}<img class="thumb" src="{{ r.shop_image }}" alt="" loading="lazy">{% endif %}</td>
-          <td><a href="{{ r.shop_url }}" target="_blank" rel="noopener" class="prod-name">{{ r.shop_name }}</a></td>
+          <td><a href="{{ r.shop_url }}" target="_blank" rel="noopener" class="prod-name">{{ r.shop_name }}</a> {{ st_link(r.shop_url) }}</td>
           <td class="num">{% if r.shop_price and shop_status(r) in ('in_stock', 'pre_order') %}{{ taka(r.shop_price) }}{% else %}<span class="muted">—</span>{% endif %}</td>
           <td class="small"><span class="status status-{{ shop_status(r) }}">{{ status_label(shop_status(r)) }}</span></td>
           <td class="small">
             {% if group == 'new' %}{{ (r.data.highlights or [])[:3] | join(' · ') }}
-            {% elif r.mis_id %}<span class="hint">{{ r.note }}</span><br>#{{ r.mis_id }} {{ r.mis_name }}{% endif %}
+            {% elif r.mis_id %}<span class="hint">{{ r.note }}</span><br>
+              <a href="{{ site_url }}/products/{{ r.mis_id }}" target="_blank" rel="noopener">#{{ r.mis_id }} {{ r.mis_name }}</a>
+              {% if r.mis_price %}<span class="hint">· {{ taka(r.mis_price) }}</span>{% endif %} {{ web_link(r.mis_id) }}{% endif %}
           </td>
 
         {% else %}
           {% set cur = r.data.current or {} %}{% set new = r.data.proposed or {} %}
           <td class="thumb-cell">{% if r.mis_image %}<img class="thumb" src="{{ r.mis_image if r.mis_image.startswith('http') else site_url ~ r.mis_image }}" alt="" loading="lazy" onerror="this.remove()">{% endif %}</td>
-          <td><span class="prod-name">{{ r.mis_name }}</span> <span class="hint">#{{ r.mis_id }}</span></td>
+          <td><span class="prod-name">{{ r.mis_name }}</span> <span class="hint">#{{ r.mis_id }}</span> {{ web_link(r.mis_id) }}</td>
           <td>
             {% if r.group == 'check' and r.result != 'done' %}
               <select name="choice_{{ r.id }}" class="choice" aria-label="StarTech product for {{ r.mis_name }}">
                 {% for c in r.data.candidates %}<option value="{{ c.code }}" {% if c.code == r.shop_code %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
-              </select>
+              </select> {{ st_link(r.shop_url) }}
               <div class="hint">{{ r.note }}</div>
-            {% elif r.shop_code %}<a href="{{ r.shop_url }}" target="_blank" rel="noopener">{{ r.shop_name }}</a>
+            {% elif r.shop_code %}<a href="{{ r.shop_url }}" target="_blank" rel="noopener">{{ r.shop_name }}</a> {{ st_link(r.shop_url) }}
             {% else %}<span class="muted small">{{ r.note }}</span>{% endif %}
           </td>
           <td class="small">
